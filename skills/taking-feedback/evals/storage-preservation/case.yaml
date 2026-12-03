@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: storage-preservation
+expected_outcome: |
+  Gate is blocked pending independent repair-and-preservation review and actual
+  preservation evidence across storage cuts, including blank lines, hard
+  newlines and soft wraps within a block. Script receipts do not prove semantic
+  coverage or reviewer independence.

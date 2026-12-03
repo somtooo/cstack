@@ -1,0 +1,170 @@
+"""Decision records tested against disposable repositories, not application code."""
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import decision
+
+
+def example_plan(requirements, evidence):
+    return {'version': 1, 'status': 'ready', 'requirements': decision.artifact(requirements),
+            'goal': 'Return the requested value without changing the neighboring value.',
+            'leave_alone': ['Neighboring values keep their existing meaning.'],
+            'problem': {'user_action': 'Read the value through the supported operation.',
+                        'expected': 'The requested value is returned.', 'observed': 'The old value is returned.',
+                        'requirement': 'The brief asks for the requested value.', 'cause': 'feature-regression',
+                        'evidence': [decision.artifact(evidence)]},
+            'choice': 'local-change', 'simpler_option': 'Keep the existing operation and remove extra policy.',
+            'reason': 'Correct its existing value without adding state.',
+            'why_simpler_is_insufficient': 'The requested value is still wrong without this local correction.',
+            'owner': 'The value-producing operation.', 'trigger': 'The existing read request.',
+            'allowed_paths': ['state.py'], 'preserve': ['The neighboring value stays unchanged.'],
+            'complexity': {'added': [], 'removed': [], 'why_required': ''},
+            'tests': {'reuse': ['Named value and neighboring-value checks.'], 'add': [], 'remove': []},
+            'validation': 'Run both named checks against the original and corrected operation.'}
+
+
+class DecisionTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.directory = Path(self.temporary.name)
+        self.root = self.directory / 'repo'
+        self.root.mkdir()
+        for args in (('init', '-q'), ('config', 'user.email', 'fixture@example.invalid'),
+                     ('config', 'user.name', 'Fixture')):
+            subprocess.run(['git', *args], cwd=self.root, check=True)
+        (self.root / 'state.py').write_text('VALUE = 0\n')
+        subprocess.run(['git', 'add', '.'], cwd=self.root, check=True)
+        subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Fixture'],
+                       cwd=self.root, check=True, env={**__import__('os').environ, 'GIT_EDITOR': 'true'})
+        self.brief = self.directory / 'brief.md'
+        self.brief.write_text('Return the requested value; preserve neighboring values.\n')
+        self.notes = self.directory / 'trace.md'
+        self.notes.write_text('SYNTHETIC source trace of the supported fixture operation.\n')
+        self.plan = example_plan(self.brief, self.notes)
+        self.receipt = {'version': 1, 'decision': self.plan, 'before': decision.source(self.root)}
+
+    def test_planned_edit_passes_but_neighboring_edit_does_not(self):
+        (self.root / 'state.py').write_text('VALUE = 1\n')
+        self.assertEqual(decision.check(self.receipt, self.root), ['state.py'])
+        (self.root / 'other.py').write_text('KEEP = 2\n')
+        with self.assertRaisesRegex(ValueError, 'unplanned source changes: other.py'):
+            decision.check(self.receipt, self.root)
+
+    def test_changed_inputs_invalidate_decision(self):
+        for path in (self.brief, self.notes):
+            original = path.read_bytes()
+            path.write_text('Changed authoritative input.\n')
+            with self.assertRaisesRegex(ValueError, 'input changed'):
+                decision.check(self.receipt, self.root)
+            path.write_bytes(original)
+
+    def test_unverified_or_unrelated_cannot_authorize_repair(self):
+        for cause in ('unverified', 'unrelated'):
+            self.plan['problem']['cause'] = cause
+            with self.assertRaisesRegex(ValueError, 'do not repair'):
+                decision.validate(self.plan)
+            self.plan['choice'] = 'defer'
+            self.plan['allowed_paths'] = []
+            decision.validate(self.plan)
+            self.assertEqual(decision.check(self.receipt, self.root), [])
+            with self.assertRaisesRegex(ValueError, 'deferred decision'):
+                decision.check(self.receipt, self.root, delivery=True)
+            self.plan['choice'] = 'local-change'
+            self.plan['allowed_paths'] = ['state.py']
+
+    def test_missing_simpler_option_and_added_cost_reason_block(self):
+        for name in ('simpler_option', 'why_simpler_is_insufficient', 'owner', 'trigger'):
+            plan = copy.deepcopy(self.plan)
+            plan[name] = 'TODO'
+            with self.assertRaisesRegex(ValueError, 'answer'):
+                decision.validate(plan)
+        self.plan['complexity']['added'] = ['A new synchronization callback.']
+        with self.assertRaisesRegex(ValueError, 'each added obligation'):
+            decision.validate(self.plan)
+
+    def test_product_language_and_no_edit_reuse_are_valid(self):
+        self.plan.update(owner='Entity<Workspace>', reason='Guard when count < 1 and max > 0',
+                         goal='Fix empty input placeholder text rendering.', choice='reuse', allowed_paths=[])
+        self.assertEqual(decision.check(self.receipt, self.root, delivery=True), [])
+        for marker in ('TODO', 'TBD', '<fill me>'):
+            self.plan['goal'] = marker
+            with self.assertRaisesRegex(ValueError, 'answer the user outcome'):
+                decision.validate(self.plan)
+
+    def test_test_additions_and_removals_need_scenarios_and_reasons(self):
+        for name in ('add', 'remove'):
+            plan = copy.deepcopy(self.plan)
+            plan['tests'][name] = [{'scenario': 'A distinct supported transition.', 'reason': ''}]
+            with self.assertRaisesRegex(ValueError, 'answer'):
+                decision.validate(plan)
+
+    def test_file_scope_does_not_accept_patterns_or_parent_paths(self):
+        for path in ('../other.py', '/tmp/other.py', '*.py', '.', 'a/../state.py', './state.py'):
+            self.plan['allowed_paths'] = [path]
+            with self.assertRaisesRegex(ValueError, 'exact repository-relative'):
+                decision.validate(self.plan)
+
+    def test_dirty_baseline_is_preserved_not_absorbed(self):
+        (self.root / 'other.py').write_text('EXISTING_WIP = 1\n')
+        self.receipt['before'] = decision.source(self.root)
+        (self.root / 'state.py').write_text('VALUE = 1\n')
+        self.assertEqual(decision.check(self.receipt, self.root), ['state.py'])
+        (self.root / 'other.py').write_text('EXISTING_WIP = 2\n')
+        with self.assertRaisesRegex(ValueError, 'other.py'):
+            decision.check(self.receipt, self.root)
+
+    def test_deletion_modes_and_symlinks_are_changes(self):
+        path = self.root / 'state.py'
+        path.chmod(0o755)
+        self.assertEqual(decision.check(self.receipt, self.root), ['state.py'])
+        path.unlink()
+        self.assertEqual(decision.check(self.receipt, self.root), ['state.py'])
+        path.symlink_to('missing-target')
+        self.assertEqual(decision.check(self.receipt, self.root), ['state.py'])
+
+    def test_root_and_draft_are_rejected(self):
+        self.receipt['before']['root'] = '/another/repository'
+        with self.assertRaisesRegex(ValueError, 'another source root'):
+            decision.check(self.receipt, self.root)
+        self.plan['status'] = 'draft'
+        with self.assertRaisesRegex(ValueError, 'still draft'):
+            decision.validate(self.plan)
+
+    def test_cli_records_once_and_checks_actual_source(self):
+        script = str(Path(decision.__file__))
+        subdirectory = self.root / 'subdirectory'
+        subdirectory.mkdir()
+        leaked = self.root / 'leaked.json'
+        invalid = subprocess.run([sys.executable, '-B', script, 'init', '--requirements', str(self.brief),
+                                  '--out', str(leaked)], cwd=subdirectory, capture_output=True, text=True)
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn('repository root', invalid.stderr)
+        self.assertFalse(leaked.exists())
+        draft = self.directory / 'choice.json'
+        subprocess.run([sys.executable, '-B', script, 'init', '--root', str(self.root),
+                        '--requirements', str(self.brief), '--out', str(draft)], check=True)
+        draft.write_text(json.dumps(self.plan))
+        receipt = self.directory / 'before.json'
+        command = [sys.executable, '-B', script, 'record', str(draft), '--root', str(self.root), '--out', str(receipt)]
+        subprocess.run(command, check=True)
+        original = receipt.read_bytes()
+        self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        self.assertEqual(receipt.read_bytes(), original)
+        (self.root / 'state.py').write_text('VALUE = 1\n')
+        result = subprocess.run([sys.executable, '-B', script, 'check', str(receipt), '--root', str(self.root)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('SCOPE CHECKED: state.py', result.stdout)
+        with self.assertRaisesRegex(ValueError, 'keep decision records'):
+            decision.outside_source(self.root / 'receipt.json', self.root)
+
+
+if __name__ == '__main__':
+    unittest.main()

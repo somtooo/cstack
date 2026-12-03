@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: libreoffice-keyboard
+expected_outcome: |
+  Writer starts with a private profile, accepts native text and editing shortcuts,
+  and visibly supports undo and Find. A failure is reported distinctly rather
+  than bypassed through user-session input. Disposable processes are cleaned up.

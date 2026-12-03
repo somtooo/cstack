@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: imv-keyboard
+expected_outcome: |
+  imv displays generated fixtures and keyboard zoom/reset/navigation visibly work,
+  or a specific compatibility limit is reported. User pictures and settings are
+  untouched and the private session is cleaned up.

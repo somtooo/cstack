@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+.work/
+.diff-review/
+node_modules/
+validation/

@@ -1,0 +1,70 @@
+---
+name: architect
+description: Develop two architectural designs, investigate the assumptions that could make them fail, and recommend a solution based on the evidence. Use when planning a feature or reconsidering a design.
+disable-model-invocation: true
+---
+
+# Architect
+
+Understand the requirements and affected systems before designing the change.
+Use [how](../how/SKILL.md) if that understanding is missing.
+
+## 1. Develop two designs
+
+Sketch two genuinely different solutions with concrete types, operations and module
+boundaries. Show how each meets the requirements. Different names for the same
+structure do not count as different designs. Do not assume the current structure
+must survive.
+
+## 2. Find what could make them fail
+
+For each design, identify the assumptions that would make it unworkable if false.
+Choose the hardest realistic scenario it must support and follow it through the
+proposed operations. Read and cite the relevant definitions and callers. A function's
+name or signature does not establish what it does or whether it can be used here.
+
+## 3. Investigate before choosing
+
+When an important choice depends on behavior that reading the source cannot settle,
+run a focused check against real code or a small prototype. Use
+[Exhaust the design space](../principle-exhaust-the-design-space/SKILL.md) when
+comparing prototypes would help. State the question and the observation that would
+support or contradict the design before running the check.
+
+Exercise the proposed mechanism under the conditions the claim depends on. For a
+user-facing claim, check the relevant user interaction; a hand-built internal state
+does not establish user reachability. Do not add tests merely to complete a checklist
+or invent a runtime failure to justify a structural choice.
+
+Keep the check code, command, output and source revision. Explain what each result
+establishes and what remains unknown. Keep prototypes isolated from production code.
+
+## 4. Revise and recommend
+
+Use the evidence to improve or reject either design, not just defend an early
+favorite. Compare the revised designs using the
+[design principles](../design-review/references/design-principles.md). Recommend
+one and explain the advantages, retained costs and reasons for rejecting the other.
+Distinguish conclusions established from source from those observed in an experiment.
+
+If an essential assumption remains unverified, mark the recommendation as provisional
+and say what would settle it. Do not call the design ready for implementation.
+
+## Supporting principles
+
+Use these where they help answer the design question:
+
+- [Redesign from first principles](../principle-redesign-from-first-principles/SKILL.md):
+  consider what you would build if the requirement had existed from the start.
+- [Foundational thinking](../principle-foundational-thinking/SKILL.md) and
+  [Model the domain](../principle-model-the-domain/SKILL.md): choose the data
+  structures and types before filling in the logic.
+- [Minimize reader load](../principle-minimize-reader-load/SKILL.md): make the
+  design easier to understand, not merely more divided into functions.
+- [Subtract before you add](../principle-subtract-before-you-add/SKILL.md): look
+  for code you can remove or reuse before adding a mechanism.
+- [Experience first](../principle-experience-first/SKILL.md): judge the design
+  from the perspective of the people using and maintaining it.
+
+Do not add reviewers or competing implementation agents by default. Follow the
+user's permissions and budget.

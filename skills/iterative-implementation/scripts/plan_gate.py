@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Check a design ledger's coverage and freshness, not the truth of its claims."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+from urllib.parse import unquote, urlparse
+
+
+HEADING = re.compile(r"^#{2,6}\s+([A-Z][A-Z0-9_-]*\d+)\.\s+(.+)$", re.MULTILINE)
+STATUSES = {"pending", "implemented", "revised", "removed", "not-applicable"}
+DEPARTURE_FIELDS = ("reason", "alternatives", "caller_burden", "maintenance", "validation", "authority")
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def substantive(value):
+    return (isinstance(value, str) and len(value.strip()) >= 12
+            and not re.search(r"^\s*(TODO|TBD)\b|^\s*(placeholder|none|n/a|<fill[^>]*>)\s*$", value, re.I))
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def git(root, *arguments):
+    return subprocess.check_output(["git", "--no-pager", *arguments], cwd=root)
+
+
+def snapshot(root):
+    root = Path(root).resolve()
+    require(Path(os.fsdecode(git(root, "rev-parse", "--show-toplevel")).strip()).resolve() == root,
+            "--root must be the worktree root")
+    staged = git(root, "ls-files", "--stage", "-z").split(b"\0")
+    require(not any(row.startswith(b"160000 ") for row in staged), "submodules are not fingerprinted")
+    paths = sorted(set(git(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z").split(b"\0")) - {b""})
+    hasher = hashlib.sha256()
+    for name in paths:
+        path = root / os.fsdecode(name)
+        hasher.update(len(name).to_bytes(8, "big") + name)
+        if not path.exists() and not path.is_symlink():
+            hasher.update(b"deleted")
+        else:
+            mode = path.lstat().st_mode
+            require(stat.S_ISREG(mode) or stat.S_ISLNK(mode), f"unsupported source file: {path}")
+            hasher.update(str(stat.S_IMODE(mode)).encode() + b"\0")
+            content = os.fsencode(os.readlink(path)) if path.is_symlink() else path.read_bytes()
+            hasher.update(b"link\0" if path.is_symlink() else b"file\0")
+            hasher.update(hashlib.sha256(content).digest())
+    return {"root": str(root), "head": git(root, "rev-parse", "HEAD").decode().strip(), "tree": hasher.hexdigest()}
+
+
+def descriptor(path):
+    return {"path": str(Path(path).resolve()), "sha256": digest(path)}
+
+
+def artifact(item):
+    require(isinstance(item, dict), "artifact needs path and sha256")
+    path = Path(item.get("path", ""))
+    require(path.is_absolute() and path.is_file(), f"missing absolute artifact: {path}")
+    require(path.read_bytes().strip(), f"empty artifact: {path}")
+    require(item.get("sha256") == digest(path), f"changed artifact: {path}")
+    return path
+
+
+def headings(path):
+    result = []
+    fence = None
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        marker = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        if marker:
+            token = marker.group(1)
+            if fence is None:
+                fence = token
+            elif token[0] == fence[0] and len(token) >= len(fence) and not line[marker.end():].strip():
+                fence = None
+            continue
+        match = HEADING.fullmatch(line) if fence is None else None
+        if match:
+            identifier, title = match.groups()
+            result.append((identifier, title, str(path) + f"#L{number}"))
+    return result
+
+
+def linked_files(manifest, directory):
+    links = [link for item in manifest.get("items", [])
+             for link in item.get("code", []) + item.get("evidence", [])]
+    links.extend(entry.get("evidence") for entry in manifest.get("naming_audit", []))
+    return {str(path): digest(path) for path in (check_link(link, directory) for link in links)}
+
+
+def candidate_digest(manifest, directory):
+    # Receipt fields are excluded so a self-review can bind the candidate without a cycle.
+    payload = {key: value for key, value in manifest.items() if key not in ("review", "self_review")}
+    payload["linked_file_hashes"] = linked_files(manifest, directory)
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def plan_digest(manifest, directory):
+    payload = {"candidate": candidate_digest(manifest, directory), "self_review": manifest.get("self_review")}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def continuity(manifest, stage, selected_slice, final):
+    slices = manifest.get("declared_slices")
+    require(isinstance(slices, list) and slices and all(isinstance(value, str) and value for value in slices)
+            and len(slices) == len(set(slices)), "declare unique ordered slices")
+    require(stage == "inventory" or selected_slice in slices, "selected slice is undeclared")
+    completed = manifest.get("completed_slices", [])
+    require(isinstance(completed, list) and set(completed) <= set(slices), "invalid completed_slices")
+    owners = {item["id"]: item.get("owner_slice") for item in manifest["items"]}
+    require(all(owner in slices for owner in owners.values()), "decision assigned to undeclared slice")
+    previous = manifest.get("previous")
+    if previous:
+        receipt = json.loads(artifact(previous).read_text())
+        require(isinstance(receipt, dict), "previous receipt must be an object")
+        require(receipt.get("status") == "accepted", "previous receipt was not accepted")
+        changes = []
+        if receipt.get("declared_slices") != slices:
+            changes.append("slices")
+        for identifier, owner in receipt.get("owners", {}).items():
+            if owners.get(identifier) != owner:
+                changes.append(f"owner:{identifier}:{owner}->{owners.get(identifier)}")
+        for old_slice in set(receipt.get("completed_slices", [])) - set(completed):
+            changes.append(f"reopen:{old_slice}")
+        replanning = manifest.get("replanning", {})
+        for change in changes:
+            record = replanning.get(change, {})
+            require(isinstance(record, dict), f"invalid replanning record: {change}")
+            require(substantive(record.get("reason")) and substantive(record.get("validation")), f"unexplained replanning: {change}")
+    else:
+        require(not completed, "completed history requires previous accepted receipt")
+        require(stage == "inventory" or selected_slice == slices[0], "later slice requires previous accepted receipt")
+    if final:
+        require(all(item.get("status") != "pending" for item in manifest["items"]), "final gate has pending decisions")
+
+
+def check_link(link, directory):
+    require(isinstance(link, str), "evidence must be a Markdown link")
+    match = re.fullmatch(r"\[[^\]]+\]\((.+)\)", link)
+    require(match, f"not a Markdown link: {link}")
+    target = unquote(match.group(1))
+    parsed = urlparse(target)
+    if parsed.scheme in ("https", "http"):
+        raise ValueError("remote evidence is not checked; retain a local copy and cite it")
+    require(parsed.scheme in ("", "file"), f"unsupported link: {link}")
+    path = Path(parsed.path)
+    path = path if path.is_absolute() else directory / path
+    require(path.is_file(), f"missing linked file: {path}")
+    if parsed.fragment:
+        lines = re.fullmatch(r"L(\d+)(?:-L(\d+))?", parsed.fragment)
+        require(lines, f"use defining line anchors, not unchecked heading fragments: {link}")
+        start = int(lines.group(1))
+        end = int(lines.group(2) or start)
+        require(1 <= start <= end <= len(path.read_text().splitlines()), f"invalid line range: {link}")
+    return path.resolve()
+
+
+def validate_snapshot(value):
+    require(isinstance(value, dict) and set(value) == {"root", "head", "tree"}, "snapshot needs source identity")
+    require(isinstance(value["root"], str) and Path(value["root"]).is_absolute(), "snapshot root must be absolute")
+    require(isinstance(value["head"], str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value["head"]), "snapshot needs full HEAD")
+    require(isinstance(value["tree"], str) and re.fullmatch(r"[0-9a-f]{64}", value["tree"]), "snapshot needs content digest")
+
+
+def check(manifest, path, root, stage, selected_slice, final=False):
+    require(isinstance(manifest, dict), "ledger must be an object")
+    for field in ("sources", "items", "naming_audit", "evidence_runs"):
+        require(isinstance(manifest.get(field), list) and all(isinstance(row, dict) for row in manifest[field]), f"{field} must contain objects")
+    require(isinstance(manifest.get("replanning", {}), dict), "replanning must be an object")
+    require(manifest.get("version") == 1, "unsupported ledger version")
+    expected = {}
+    require(manifest.get("sources"), "no authoritative design sources")
+    for source in manifest["sources"]:
+        source_path = artifact(source)
+        for identifier, title, location in headings(source_path):
+            require(identifier not in expected, f"duplicate source ID: {identifier}; use globally unique IDs")
+            expected[identifier] = (title, location)
+    require(expected, "no design/naming headings found; inventory must not be empty")
+    items = manifest.get("items", [])
+    actual = [item.get("id") for item in items]
+    require(len(actual) == len(set(actual)), "duplicate ledger IDs")
+    require(set(actual) == set(expected), f"inventory mismatch: missing={set(expected)-set(actual)}, extra={set(actual)-set(expected)}")
+    continuity(manifest, stage, selected_slice, final)
+    required_slices = set(manifest.get("completed_slices", [])) | {selected_slice}
+    for item in items:
+        identifier = item["id"]
+        require((item.get("title"), item.get("source")) == expected[identifier], f"source mapping changed for {identifier}")
+        require(isinstance(item.get("owner_slice"), str) and item["owner_slice"].strip() and item["owner_slice"] != "unassigned", f"{identifier}: assign an owner slice")
+        status = item.get("status")
+        require(status in STATUSES, f"{identifier}: unknown status")
+        if status == "pending":
+            require(stage == "inventory" or item["owner_slice"] not in required_slices, f"{identifier}: unfinished in current/previously completed slice")
+            continue
+        require(substantive(item.get("summary")), f"{identifier}: explain actual disposition")
+        for field in ("code", "evidence"):
+            require(isinstance(item.get(field), list) and item[field], f"{identifier}: missing {field}")
+            for link in item[field]:
+                check_link(link, path.parent)
+        if status in ("revised", "removed", "not-applicable"):
+            departure = item.get("departure", {})
+            require(isinstance(departure, dict), f"{identifier}: departure must be an object")
+            for field in DEPARTURE_FIELDS:
+                require(substantive(departure.get(field)), f"{identifier}: departure needs {field}")
+    if stage == "inventory":
+        return
+    require(manifest.get("snapshot") == snapshot(root), "source snapshot is stale; reconcile and capture current source")
+    require(manifest["snapshot"]["root"] == str(Path(root).resolve()), "wrong source root")
+    names = manifest.get("naming_audit")
+    require(isinstance(names, list) and names, "missing current naming audit")
+    seen_names = set()
+    for entry in names:
+        require(isinstance(entry.get("name"), str) and entry["name"].strip(), "missing audited name")
+        require(entry["name"].strip() not in seen_names, "duplicate naming-audit entry")
+        seen_names.add(entry["name"].strip())
+        require(substantive(entry.get("description")) and substantive(entry.get("decision")), f"incomplete naming audit: {entry['name']}")
+        check_link(entry.get("evidence"), path.parent)
+    for run in manifest.get("evidence_runs", []):
+        artifact(run.get("artifact"))
+        validate_snapshot(run.get("snapshot"))
+        require(run["snapshot"] == manifest["snapshot"] or substantive(run.get("reuse_reason")), "older execution evidence needs justified reuse")
+    require(manifest.get("evidence_runs"), "record shared executed evidence and its source identity")
+    review = manifest.get("self_review")
+    require(isinstance(review, dict), "missing self-review")
+    artifact(review.get("artifact"))
+    require(review.get("snapshot") == manifest["snapshot"], "self-review is stale")
+    require(review.get("candidate_digest") == candidate_digest(manifest, path.parent), "self-review decisions/evidence are stale")
+    if stage == "accepted":
+        review = manifest.get("review")
+        require(isinstance(review, dict), "missing independent review")
+        for field in ("prompt", "report", "trace"):
+            artifact(review.get(field))
+        require(review.get("snapshot") == manifest["snapshot"], "independent review is stale")
+        require(review.get("plan_digest") == plan_digest(manifest, path.parent), "review does not match current decisions/evidence")
+        require(review.get("slice") == selected_slice, "independent review covers another slice")
+        require(substantive(review.get("reviewer")) and substantive(review.get("session")), "missing reviewer identity/session")
+        require(review.get("disposition") == "no-blocking-findings", "review triage has unresolved blockers")
+        artifact(review.get("triage"))
+        execution = json.loads(artifact(review.get("execution")).read_text())
+        require(isinstance(execution, dict), "review execution must be an object")
+        require(execution.get("status") == "complete" and execution.get("exit_code") == 0
+                and execution.get("session") == review["session"]
+                and execution.get("before") == manifest["snapshot"] == execution.get("after"),
+                "review execution incomplete or mismatched")
+
+
+def write_once(path, value):
+    with Path(path).open("x") as output:
+        json.dump(value, output, indent=2)
+        output.write("\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    initialize = commands.add_parser("init")
+    initialize.add_argument("--source", action="append", required=True)
+    initialize.add_argument("--out", required=True)
+    capture = commands.add_parser("snapshot")
+    capture.add_argument("--root", required=True)
+    capture.add_argument("--out", required=True)
+    inspect = commands.add_parser("check")
+    inspect.add_argument("manifest", type=Path)
+    inspect.add_argument("--root", required=True)
+    inspect.add_argument("--stage", choices=("inventory", "ready", "accepted"), default="ready")
+    inspect.add_argument("--slice")
+    inspect.add_argument("--final", action="store_true")
+    inspect.add_argument("--receipt", help="write-once accepted receipt for the next ledger revision")
+    decision_script = Path(__file__).resolve().parents[2] / "taking-feedback/scripts/decision.py"
+    if not decision_script.is_file():
+        decision_script = Path.home() / ".agents/skills/taking-feedback/scripts/decision.py"
+    inspect.add_argument("--decision-script", default=str(decision_script),
+                         help="shared decision checker (adjacent skill, then global; explicit override wins)")
+    binding = commands.add_parser("digest")
+    binding.add_argument("manifest", type=Path)
+    binding.add_argument("--candidate", action="store_true", help="digest without self-review receipt")
+    arguments = parser.parse_args()
+    try:
+        if arguments.command == "init":
+            sources = [descriptor(source) for source in arguments.source]
+            items = [{"id": identifier, "title": title, "source": location, "owner_slice": "unassigned", "status": "pending", "summary": "", "code": [], "evidence": []}
+                     for source in sources for identifier, title, location in headings(Path(source["path"]))]
+            require(items, "source has no stable ID headings (for example D1. or R1.)")
+            write_once(arguments.out, {"version": 1, "sources": sources, "declared_slices": [], "completed_slices": [], "previous": None, "replanning": {}, "snapshot": None, "items": items, "naming_audit": [], "evidence_runs": [], "self_review": None, "decision": None})
+        elif arguments.command == "snapshot":
+            write_once(arguments.out, snapshot(arguments.root))
+        elif arguments.command == "digest":
+            calculate = candidate_digest if arguments.candidate else plan_digest
+            print(calculate(json.loads(arguments.manifest.read_text()), arguments.manifest.parent))
+        else:
+            manifest = json.loads(arguments.manifest.read_text())
+            if arguments.stage != "inventory":
+                decision_path = artifact(manifest.get("decision"))
+                subprocess.run([sys.executable, arguments.decision_script, "check", str(decision_path),
+                                "--root", arguments.root, "--delivery"], check=True)
+            check(manifest, arguments.manifest, arguments.root, arguments.stage, arguments.slice, arguments.final)
+            if arguments.receipt:
+                require(arguments.stage == "accepted", "only accepted checks issue a receipt")
+                write_once(arguments.receipt, {"status": "accepted", "manifest": descriptor(arguments.manifest), "snapshot": manifest["snapshot"], "plan_digest": plan_digest(manifest, arguments.manifest.parent), "declared_slices": manifest["declared_slices"], "completed_slices": sorted(set(manifest["completed_slices"]) | {arguments.slice}), "owners": {item["id"]: item["owner_slice"] for item in manifest["items"]}})
+            print(f"PASS: {arguments.stage}; coverage/freshness only, not semantic correctness")
+        return 0
+    except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+        print(f"BLOCKED: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

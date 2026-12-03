@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: chrome-keyboard
+expected_outcome: |
+  Chrome runs privately with a fresh profile and active sandbox. Native text and
+  keyboard shortcuts visibly affect the intended window. The local page remains
+  usable after tab/address-bar operations. Cleanup leaves user Chrome untouched.

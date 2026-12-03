@@ -1,0 +1,89 @@
+# Choose the work before editing
+
+Use one record for a coherent slice or repair. Keep it short: clear sentences,
+exact files and useful contrasts. This is not a requirement to invent alternatives
+for every spelling correction. Mechanical work can share the slice's decision
+when it stays within the recorded `allowed_paths`.
+
+Run from the repository root, or pass `--root /absolute/repository-root`.
+Create the evidence parent directory first. Replace example paths with real paths. Keep the evidence directory ignored or outside that repository.
+
+```sh
+python3 /path/to/taking-feedback/scripts/decision.py init --requirements /evidence/brief.md --out /evidence/choice.json
+# Fill choice.json, inspect the real callers, then set status to ready.
+python3 /path/to/taking-feedback/scripts/decision.py record /evidence/choice.json --out /evidence/choice-before.json
+# Make the chosen edits and run their tests.
+python3 /path/to/taking-feedback/scripts/decision.py check /evidence/choice-before.json --delivery
+```
+
+`init` and `record` never overwrite files. The receipt embeds the answered decision,
+requirements/evidence hashes and pre-edit source contents. It is separate from test
+receipts; its fingerprint scheme is `decision-v1`. Do not compare its hashes with
+other tools' opaque source hashes.
+
+## Answer the generated fields
+
+- **goal:** The user-visible outcome, not the mechanism you want to build.
+- **leave_alone:** Existing behavior and excluded areas this change must not own.
+- **problem:** The real user action, promised result, observed result and exact
+  requirement. For a new feature, describe the current missing capability.
+- **cause:** `user-request`, `feature-regression`, `required-prerequisite`,
+  `unrelated` or `unverified`. The last two permit only `defer`, not source edits.
+- **evidence:** Absolute `{path, sha256}` descriptors for retained source-trace or
+  reproduction notes. Say which claims are source-established versus executed.
+  Do not point at a live source file that the planned repair will change; retain
+  a trace with the defining revision and links instead.
+- **choice:** `remove`, `reuse`, `local-change`, `rewrite` or `defer`.
+- **simpler_option:** What deleting unnecessary behavior or using existing code
+  would achieve. Do not dismiss it with “not robust enough.”
+- **reason / why_simpler_is_insufficient:** Why the chosen operation meets the goal.
+  A local change or rewrite must explain the concrete gap in the simpler option.
+- **owner / trigger:** Who completes the operation and what reliably invokes it.
+- **allowed_paths:** Exact repository-relative source/test files, without globs.
+  Existing unrelated WIP is allowed to remain unchanged, not to be absorbed.
+  `reuse` may have no edits and an empty list; `defer` must have no edits and cannot
+  authorize a delivery gate.
+- **preserve:** Observable behavior at risk from this repair. Tests themselves
+  are not promises; say what users need them to establish.
+- **complexity:** New and removed state, hooks, guards, interface changes and
+  caller obligations. Use empty lists honestly. Explain each addition's necessity.
+- **tests:** Existing named tests to reuse; additions and removals each name their
+  scenario and reason. A new test needs a distinct contract or different setup.
+  A removal explains why its useful behavior remains covered or is not required.
+  `reuse` is a list of strings; each `add`/`remove` entry is an object:
+  `{"scenario": "named setup", "reason": "why it is needed or can be removed"}`.
+- **validation:** The specific repair and preservation checks to run, including
+  actual application execution when internal tests cannot establish the claim.
+
+The check rejects unanswered fields, unsupported cause/choice combinations,
+changed requirements or evidence, a different source root/history and changed
+files outside the planned boundary. It covers tracked and nonignored new files,
+deletions, symlinks and modes; ignored/generated/external source and concurrent
+writers are not certified. Identify those inputs or stop with a coverage limit.
+
+It cannot prove that a claimed user route exists, that a simpler option was fairly
+considered, that the receipt really preceded all earlier work, or that the chosen
+repair is good. You must inspect those claims yourself and give them to the reviewer
+to challenge. A well-filled record is not permission to violate the requirements.
+
+## When the decision changes
+
+Stop before making the newly discovered production change. Retain the old receipt
+and create a new decision with the discovery and new boundary. Do not broaden the
+old record after the fact. Before replanning, retain the old scope check on the
+then-current source. The final full-diff audit stays rooted at the original reviewed
+base; the latest decision check does not certify earlier edits. Give the reviewer
+the earlier decisions too. Reuse unchanged evidence instead of rerunning tests merely
+to renew a date. Requirements changing needs a new decision.
+
+## Using the existing gates
+
+This decision check complements the existing evidence and design-plan gates. Keep
+its receipt and output with the slice or repair. Link them in the self-review and
+final report. The repair gate requires `--decision` and its exact descriptor in
+`review.decision`; the plan CLI requires a `decision` descriptor in the ledger. Both checks are required: file scope is not behavioral verification,
+and behavioral verification does not justify unnecessary scope.
+
+If there was no recorded pre-edit decision for older work, say so. Do not manufacture
+one retrospectively. Use the new process before the next change; historical reviews
+and receipts retain their original meaning.

@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: zed-keyboard
+expected_outcome: |
+  Zed launches privately. Text, special keys, selection, undo/redo, Find, command
+  palette and saving all work with fresh visual/file evidence. The original Zed
+  workflow is not regressed. No owner-desktop input or user-file changes occur.
