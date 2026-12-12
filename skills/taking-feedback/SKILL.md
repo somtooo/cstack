@@ -13,7 +13,8 @@ those questions separately.
 
 Read the requirements, agreed design and entire report. Account for every finding,
 but group examples that share a cause. Explain what should happen, what happened
-instead and why the difference matters.
+instead and why the difference matters. [Check the setup](../principle-experience-first/SKILL.md)
+before accepting a counterexample. A reviewer can invent an unsupported case too.
 
 For a user report, [verify the behavior](../verify-behavior/SKILL.md) before editing.
 If you discover a different failure, record it separately. For a design or maintenance

@@ -46,6 +46,9 @@ establishes and what remains unknown. Keep prototypes isolated from production c
 ## 4. Revise and recommend
 
 Compare the designs using the [design principles](../design-review/references/design-principles.md).
+For any proposed exception or extra test scenario, [check its support](../taking-feedback/references/decision.md#check-what-justifies-an-addition)
+with `decision.py scope`. Include cases added after feedback. If the only reason
+is that a test can create the situation, drop it.
 Take the strongest counterexample you found against your preferred design and
 walk through it again. If it still breaks a requirement, revise the design or
 reject it, even if the user could work around the problem.
@@ -68,8 +71,7 @@ Use these where they help answer the design question:
   design easier to understand, not merely more divided into functions.
 - [Subtract before you add](../principle-subtract-before-you-add/SKILL.md): look
   for code you can remove or reuse before adding a mechanism.
-- [Experience first](../principle-experience-first/SKILL.md): judge the design
-  from the perspective of the people using and maintaining it.
+
 
 Do not add reviewers or competing implementation agents by default. Follow the
 user's permissions and budget.

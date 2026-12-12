@@ -5,6 +5,11 @@ well-designed, tested change that is ready for a pull request. The agent commits
 requests independent reviews within the agreed budget. It does not push, open PRs
 or install skills globally by default.
 
+Start with [what people need to do](skills/principle-experience-first/SKILL.md).
+For every exception, ask what a user or client would lose without it. The
+[scope check](skills/taking-feedback/references/decision.md#check-what-justifies-an-addition)
+checks citations. The engineer still has to show why they apply.
+
 ## Start here
 
 Start with [Cstack](skills/cstack/SKILL.md) and choose a playbook:

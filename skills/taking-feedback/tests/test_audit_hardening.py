@@ -84,6 +84,20 @@ class AuditCoverageTests(RepositoryTests):
         errors, _ = audit.check(str(out))
         self.assertTrue(any("obsolete.py" in e for e in errors))
 
+    def test_test_hunks_need_an_explanation(self):
+        Path('test_state.py').write_text('assert state.read() == 1\n')
+        out = self.root / '.git/audit.md'
+        audit.cmd_init(argparse.Namespace(base=self.base, exclude=[], out=str(out)))
+        answers = out.read_text()
+        for field in audit.FIELDS:
+            answers = answers.replace(f'- {field}: \n', f'- {field}: test\n')
+        out.write_text(answers)
+        errors, count = audit.check(str(out))
+        self.assertGreater(count, 0)
+        self.assertEqual(len(errors), count * len(audit.FIELDS))
+        out.write_text(answers.replace(': test\n', ': See the supported read scenario in D1.\n'))
+        self.assertEqual(audit.check(str(out)), ([], count))
+
     def test_binary_content_changes_invalidate_old_answers(self):
         Path("binary.bin").write_bytes(b"\0old")
         before = audit.hunks(self.base, [])

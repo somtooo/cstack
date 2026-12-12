@@ -9,7 +9,9 @@ disable-model-invocation: true
 A feature can be broken even when each module's unit tests pass. Those tests may
 check the modules separately without checking whether they work together.
 
-Start the feature test where someone uses it. For a UI feature, perform the user's
+[Check that someone can reach the setup](../principle-experience-first/SKILL.md)
+or that the public contract promises the result. Then start the feature test where
+someone uses it. For a UI feature, perform the user's
 action through the UI and check the result. For a service or library, use its public
 API. The test should exercise the code that must work together to produce that result.
 If a test starts deep inside one module, consider moving it up to the interface

@@ -46,7 +46,8 @@ results. Don't send your preferred verdict or other reviews.
 
 Back in the original session, use [taking-feedback](../taking-feedback/SKILL.md)
 to investigate objections, not to start repairs. Revise the draft where warranted
-and explain which decisions changed or held up. You decide; no approval round.
+and explain which decisions changed or held up. Run the same [scope check](../taking-feedback/references/decision.md#check-what-justifies-an-addition)
+on any new exception or test. You decide; no approval round.
 
 ## 5. Write the proposal
 

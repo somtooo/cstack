@@ -14,8 +14,8 @@ including uncommitted changes). Each block has three answers:
 
 A hunk is identified by a hash of its changed lines, not its position. If you change the code
 after answering, its hash changes and `check` asks again. `init` keeps the answers of hunks
-that haven't changed, so run it again after each batch of edits. Test-only hunks can be
-answered with "test" in all three fields.
+that haven't changed, so run it again after each batch of edits. For tests, name the caller or contract,
+how the scenario arises, and what outcome it protects. Refer to a recorded case if shared.
 """
 
 import argparse
@@ -27,7 +27,7 @@ import re
 import subprocess
 import sys
 
-PLACEHOLDER = re.compile(r"^\s*(|TODO|TBD|\?|\.\.\.|<.*>)\s*$", re.I)
+PLACEHOLDER = re.compile(r"^\s*(|TODO|TBD|test|\?|\.\.\.|<.*>)\s*$", re.I)
 FIELDS = ["reads", "inputs", "state"]
 
 
@@ -157,7 +157,7 @@ def check(path):
             continue
         for name in FIELDS:
             if PLACEHOLDER.match(b["fields"].get(name, "")):
-                errors.append(f"[{h['hash']}] {h['path']} `{h['title'][:50]}`: '{name}' is empty")
+                errors.append(f"[{h['hash']}] {h['path']} `{h['title'][:50]}`: '{name}' is empty or a placeholder")
     return errors, len(hs)
 
 

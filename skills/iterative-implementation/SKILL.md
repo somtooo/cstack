@@ -19,7 +19,8 @@ the work, and isolate test data separately.
 
 Follow the [implementation-plan guide](references/implementation-record.md) to map
 the decisions, required names, removals and checks to horizontal slices. Record a
-pre-edit decision for each slice before changing it.
+pre-edit decision for each slice before changing it. Use the original request and
+public contracts to justify additions, not the design's choice of mechanism.
 
 ## 2. Complete one horizontal slice
 
@@ -37,7 +38,9 @@ Integrate and check the result yourself.
 
 [Verify the behavior](../verify-behavior/SKILL.md) and choose [tests worth keeping](../principle-test-behavior-not-implementation/SKILL.md).
 Read the complete operations and callers against the [design principles](../design-review/references/design-principles.md).
-Look for a path that bypasses the new rule and a nearby case it should leave alone.
+Compare the diff with the decision. Would removing any new guard or test cost
+users or clients anything? Look for a path that bypasses the new rule and a nearby
+case it should leave alone.
 For ordinary feature work, record the checks that answer those questions. Reserve
 the full repair procedure for substantive fixes, not every new slice.
 

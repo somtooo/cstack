@@ -19,6 +19,10 @@ spot responsibilities the proposal leaves to someone else.
 
 ## Try to disprove them
 
+Try removing each proposed exception. Can you show a supported action or contract
+that would break? Check the author's citations against the actual preconditions.
+Apply the same standard to your own counterexamples.
+
 Find realistic circumstances in which the design could fail. Follow them through
 existing callers and the proposed interfaces. Check whether the author's evidence
 actually settles the question. Run a small experiment where it would help.

@@ -93,6 +93,29 @@ def strings(values, name, nonempty=False):
         text(value, name)
 
 
+def quoted(passage, document, label):
+    text(passage, label)
+    require(' '.join(passage.split()) in ' '.join(document.split()),
+            f'{label} must quote the supplied document')
+
+
+def check_case(case, brief, evidence):
+    require(isinstance(case, dict), 'each addition needs a supported scenario')
+    text(case.get('scenario'), 'what someone can do or rely on')
+    text(case.get('reason'), 'what would go wrong without this addition')
+    quoted(case.get('requirement'), brief, 'requirement')
+    basis = case.get('basis')
+    if basis == 'brief':
+        quoted(case['scenario'], brief, 'scenario')
+        return
+    require(basis in ('contract', 'production', 'safety', 'maintenance'),
+            'use the brief, a contract, a production path, a safety obligation or a maintenance task; '
+            'a test or hypothesis alone cannot justify an addition')
+    source = case.get('source')
+    require(isinstance(source, str) and source in evidence, 'cite a retained evidence file for this scenario')
+    quoted(case.get('support'), Path(source).read_text(), 'support')
+
+
 def validate(plan):
     require(isinstance(plan, dict) and plan.get('version') == 1, 'unsupported decision format')
     require(plan.get('status') == 'ready', 'decision is still draft or blocked')
@@ -114,6 +137,10 @@ def validate(plan):
     require(choice in ('remove', 'reuse', 'local-change', 'rewrite', 'defer'), 'choose an approach')
     require(cause not in ('unrelated', 'unverified') or choice == 'defer',
             'do not repair an unrelated or unverified claim as part of this feature')
+    brief = Path(plan['requirements']['path']).read_text()
+    if choice != 'defer':
+        quoted(problem['requirement'], brief, 'requirement')
+    sources = {item['path'] for item in evidence}
     for name in ('simpler_option', 'reason', 'owner', 'trigger', 'validation'):
         text(plan.get(name), name)
     if choice in ('local-change', 'rewrite'):
@@ -130,10 +157,10 @@ def validate(plan):
     strings(plan.get('preserve'), 'preservation promises', True)
     complexity = plan.get('complexity', {})
     require(isinstance(complexity, dict), 'complexity must be an object')
-    for name in ('added', 'removed'):
-        strings(complexity.get(name), 'complexity.' + name)
-    if complexity['added']:
-        text(complexity.get('why_required'), 'why each added obligation is required')
+    strings(complexity.get('removed'), 'complexity.removed')
+    require(isinstance(complexity.get('added'), list), 'complexity.added must be a list')
+    for addition in complexity['added']:
+        check_case(addition, brief, sources)
     tests = plan.get('tests', {})
     require(isinstance(tests, dict), 'tests must be an object')
     strings(tests.get('reuse'), 'tests.reuse')
@@ -143,6 +170,8 @@ def validate(plan):
             require(isinstance(item, dict), f'tests.{name} needs named scenarios and reasons')
             text(item.get('scenario'), 'the test scenario')
             text(item.get('reason'), 'why a new test is needed or existing coverage is unnecessary')
+            if name == 'add':
+                check_case(item, brief, sources)
 
 
 def check(receipt, root, *, delivery=False, require_changes=False):
@@ -171,6 +200,10 @@ def check(receipt, root, *, delivery=False, require_changes=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
+    scope = commands.add_parser('scope', help='check proposed exceptions before implementation')
+    scope.add_argument('--requirements', type=Path, required=True)
+    scope.add_argument('--cases', type=Path, required=True)
+    scope.add_argument('--evidence', type=Path, action='append', default=[])
     initialize = commands.add_parser('init')
     initialize.add_argument('--requirements', required=True)
     initialize.add_argument('--out', required=True)
@@ -183,7 +216,15 @@ def main():
     for command in (initialize, record, inspect):
         command.add_argument('--root', default='.')
     args = parser.parse_args()
-    if args.command == 'init':
+    if args.command == 'scope':
+        cases = json.loads(args.cases.read_text())
+        require(isinstance(cases, list) and cases, 'supply the proposed cases')
+        brief = args.requirements.read_text()
+        sources = {str(path.resolve()) for path in args.evidence}
+        for case in cases:
+            check_case(case, brief, sources)
+        print('Passages found. Check that they actually justify each case.')
+    elif args.command == 'init':
         outside_source(args.out, args.root)
         write_new(args.out, {'version': 1, 'status': 'draft', 'requirements': artifact(args.requirements),
                   'goal': '', 'leave_alone': [],
@@ -191,7 +232,7 @@ def main():
                               'cause': 'unverified', 'evidence': []},
                   'choice': '', 'simpler_option': '', 'reason': '', 'why_simpler_is_insufficient': '',
                   'owner': '', 'trigger': '', 'allowed_paths': [], 'preserve': [],
-                  'complexity': {'added': [], 'removed': [], 'why_required': ''},
+                  'complexity': {'added': [], 'removed': []},
                   'tests': {'reuse': [], 'add': [], 'remove': []}, 'validation': ''})
     elif args.command == 'record':
         outside_source(args.out, args.root)

@@ -21,12 +21,52 @@ requirements/evidence hashes and pre-edit source contents. It is separate from t
 receipts; its fingerprint scheme is `decision-v1`. Do not compare its hashes with
 other tools' opaque source hashes.
 
+## Check what justifies an addition
+
+Keep the original request and applicable public guarantees in the requirements
+file. Preserve their wording and provenance. Don't use the proposal, a reviewer's
+suggestion or your own test as the brief.
+
+For a proposed exception, save a JSON list of cases outside the source tree.
+For example, suppose the brief says “Keep exports readable by existing clients.”
+The client contract explains why one particular format matters:
+
+```json
+[{
+  "scenario": "A client reads the first row as column names.",
+  "requirement": "Keep exports readable by existing clients.",
+  "basis": "contract",
+  "source": "/evidence/export-api.md",
+  "support": "The first row contains the column names.",
+  "reason": "Without the header, clients treat the first record as column names and lose it."
+}]
+```
+
+Use `brief` only for an explicit case: quote `scenario` from the brief too. Otherwise
+use `contract`, `production`, `safety` or `maintenance`. Give the absolute path of
+the retained document or trace in `source` and quote the relevant passage in
+`support`. For `brief` omit those two fields. Say what the proposed change or test
+protects in `reason`.
+
+During design, check the list without creating a repair record. Repeat `--evidence`
+for additional files. Run from the skill folder:
+
+```sh
+python3 scripts/decision.py scope --requirements /evidence/brief.md --cases /evidence/cases.json --evidence /evidence/export-api.md
+```
+
+Before editing, reuse these objects in `complexity.added` and `tests.add` as
+applicable. Include their sources in `problem.evidence`. Both `record` and `check`
+validate them. The checker finds quotations, not their meaning. Compare the actual
+diff with the record and challenge missing cases or irrelevant citations.
+
 ## Answer the generated fields
 
 - **goal:** The user-visible outcome, not the mechanism you want to build.
 - **leave_alone:** Existing behavior and excluded areas this change must not own.
 - **problem:** The real user action, promised result, observed result and exact
-  requirement. For a new feature, describe the current missing capability. For structural or
+  requirement. Quote `requirement` verbatim from the requirements file for any
+  non-deferred choice. For a new feature, describe the current missing capability. For structural or
   maintenance work, use `user_action` for the affected caller or maintenance task,
   `expected` for the rule, and `observed` for the source evidence. Use `user-request`
   for requested cleanup. Never invent an application failure.
@@ -50,11 +90,12 @@ other tools' opaque source hashes.
   are not promises; say what users need them to establish. Include a supported case that could bypass
   the proposed repair in `validation` and a neighboring case in `preserve`.
 - **complexity:** New and removed state, hooks, guards, interface changes and
-  caller obligations. Use empty lists honestly. Explain each addition's necessity.
+  caller obligations. Use a case object per addition and strings for removals.
+  Use empty lists when nothing changed.
 - **tests:** Existing named tests to reuse; additions and removals each name their
   scenario and reason. A new test needs a distinct contract or different setup.
   A removal explains why its useful behavior remains covered or is not required.
-  `reuse` is a list of strings; each `add`/`remove` entry is an object:
+  `reuse` is a list of strings. Use case objects for `add`. Each `remove` entry is:
   `{"scenario": "named setup", "reason": "why it is needed or can be removed"}`.
 - **validation:** The specific repair and preservation checks to run, including
   actual application execution when internal tests cannot establish the claim.
@@ -69,6 +110,9 @@ It cannot prove that a claimed user route exists, that a simpler option was fair
 considered, that the receipt really preceded all earlier work, or that the chosen
 repair is good. You must inspect those claims yourself and give them to the reviewer
 to challenge. A well-filled record is not permission to violate the requirements.
+
+Older records with paraphrased requirements or string additions remain historical.
+Do not rewrite them to pass the new checks. Start a fresh decision before new work.
 
 ## When the decision changes
 

@@ -17,14 +17,14 @@ def example_plan(requirements, evidence):
             'leave_alone': ['Neighboring values keep their existing meaning.'],
             'problem': {'user_action': 'Read the value through the supported operation.',
                         'expected': 'The requested value is returned.', 'observed': 'The old value is returned.',
-                        'requirement': 'The brief asks for the requested value.', 'cause': 'feature-regression',
+                        'requirement': requirements.read_text().splitlines()[0], 'cause': 'feature-regression',
                         'evidence': [decision.artifact(evidence)]},
             'choice': 'local-change', 'simpler_option': 'Keep the existing operation and remove extra policy.',
             'reason': 'Correct its existing value without adding state.',
             'why_simpler_is_insufficient': 'The requested value is still wrong without this local correction.',
             'owner': 'The value-producing operation.', 'trigger': 'The existing read request.',
             'allowed_paths': ['state.py'], 'preserve': ['The neighboring value stays unchanged.'],
-            'complexity': {'added': [], 'removed': [], 'why_required': ''},
+            'complexity': {'added': [], 'removed': []},
             'tests': {'reuse': ['Named value and neighboring-value checks.'], 'add': [], 'remove': []},
             'validation': 'Run both named checks against the original and corrected operation.'}
 
@@ -86,8 +86,49 @@ class DecisionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'answer'):
                 decision.validate(plan)
         self.plan['complexity']['added'] = ['A new synchronization callback.']
-        with self.assertRaisesRegex(ValueError, 'each added obligation'):
+        with self.assertRaisesRegex(ValueError, 'supported scenario'):
             decision.validate(self.plan)
+
+    def test_invented_requirement_cannot_authorize_an_edit(self):
+        self.plan['problem']['requirement'] = 'Support multiple simultaneous readers.'
+        with self.assertRaisesRegex(ValueError, 'requirement must quote'):
+            decision.validate(self.plan)
+
+    def test_additions_need_support_beyond_a_test_setup(self):
+        for group, field in [('tests', 'add'), ('complexity', 'added')]:
+            with self.subTest(group=group):
+                plan = copy.deepcopy(self.plan)
+                case = dict(scenario='Read the value twice.', reason='The second read would change its neighbor.',
+                            requirement='preserve neighboring values', basis='test')
+                plan[group][field] = [case]
+                with self.assertRaisesRegex(ValueError, 'test or hypothesis'):
+                    decision.validate(plan)
+                case.update(basis='production', source=str(self.notes), support='An invented caller')
+                with self.assertRaisesRegex(ValueError, 'support must quote'):
+                    decision.validate(plan)
+                case['support'] = 'supported fixture operation'
+                decision.validate(plan)
+                case['source'] = str(self.brief)
+                with self.assertRaisesRegex(ValueError, 'retained evidence'):
+                    decision.validate(plan)
+
+    def test_scope_command_checks_the_proposed_case_before_edits(self):
+        cases = self.directory / 'cases.json'
+        case = dict(scenario='Return the requested value', reason='Other values must not change.',
+                    requirement='preserve neighboring values', basis='brief')
+        command = [sys.executable, '-B', decision.__file__, 'scope', '--requirements', str(self.brief),
+                   '--cases', str(cases)]
+        cases.write_text(json.dumps([case]))
+        subprocess.run(command, check=True, capture_output=True)
+        case['scenario'] = 'Two simultaneous clients read the value.'
+        cases.write_text(json.dumps([case]))
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('scenario must quote', result.stderr)
+        case.update(basis='contract', source=str(self.notes), support='supported fixture operation')
+        cases.write_text(json.dumps([case]))
+        self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        subprocess.run(command + ['--evidence', str(self.notes)], check=True, capture_output=True)
 
     def test_product_language_and_no_edit_reuse_are_valid(self):
         self.plan.update(owner='Entity<Workspace>', reason='Guard when count < 1 and max > 0',
