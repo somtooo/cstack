@@ -1,19 +1,20 @@
 ---
 name: cstack
-description: Take a feature brief or an existing plan through planning, implementation, review and PR preparation. Use for cstack, c-stack, or an end-to-end feature delivery request.
+description: Deliver a feature from a brief or plan, or evaluate coding skills using a past engineering task. Use for cstack or c-stack.
 disable-model-invocation: true
 ---
 
 # Cstack
 
-Cstack helps turn a feature description into a well-designed change that is ready
-for a pull request. Follow the [feature-delivery playbook](playbooks/feature-delivery.md)
-for the steps, and read the linked skills as you need them.
+Choose the playbook that matches the request:
 
-If the user only wants a plan, stop at the plan. Otherwise, continue until the
-agreed feature is ready for a pull request. Commit verified slices locally by
-default. Push or open PRs only when authorized. Respect the user's limits on
-other agents, models and review costs.
+- [Deliver a feature](playbooks/feature-delivery.md). Stop at the plan if that's
+  all the user wants. Otherwise, commit verified slices locally and prepare the
+  change for review. Push or open PRs only when authorized.
+- [Evaluate a skill](playbooks/evaluate-skills.md). Give a fresh agent a task
+  from an earlier thread and compare its work with what you learned later.
+
+Respect the user's limits on other agents, models and review costs.
 
 ## Skills
 

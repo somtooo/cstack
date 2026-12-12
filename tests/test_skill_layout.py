@@ -37,7 +37,10 @@ class SkillLayoutTests(unittest.TestCase):
                 output.write(f"\n[{name}](../{name}/SKILL.md)\n")
         playbooks = self.root / "skills/cstack/playbooks"
         playbooks.mkdir()
-        (playbooks / "feature-delivery.md").write_text("# Feature delivery\n")
+        with self.entry.open("a") as output:
+            for name in ("feature-delivery.md", "evaluate-skills.md"):
+                (playbooks / name).write_text(f"# {name}\n")
+                output.write(f"\n[{name}](playbooks/{name})\n")
 
     def errors(self):
         return checker.check(self.root)
@@ -134,9 +137,19 @@ class SkillLayoutTests(unittest.TestCase):
         (references / "implementation-record.md").write_text("[Missing](missing.md)\n")
         self.assertTrue(any("broken local link" in error for error in self.errors()))
 
-    def test_only_requested_playbook(self):
+    def test_missing_evaluation_playbook(self):
+        (self.entry.parent / "playbooks/evaluate-skills.md").unlink()
+        self.assertIn("cstack: missing playbook evaluate-skills.md", self.errors())
+
+    def test_unlinked_evaluation_playbook(self):
+        self.entry.write_text(self.entry.read_text().replace(
+            "[evaluate-skills.md](playbooks/evaluate-skills.md)", "evaluate-skills.md"
+        ))
+        self.assertIn("cstack: no link to playbook evaluate-skills.md", self.errors())
+
+    def test_unexpected_playbook(self):
         (self.root / "skills/cstack/playbooks/another-workflow.md").write_text("# Not requested\n")
-        self.assertTrue(any("exactly the feature-delivery" in error for error in self.errors()))
+        self.assertIn("cstack: unexpected playbook another-workflow.md", self.errors())
 
 
 if __name__ == "__main__":

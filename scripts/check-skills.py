@@ -8,6 +8,7 @@ import sys
 from urllib.parse import unquote, urlparse
 
 
+PLAYBOOKS = {"evaluate-skills.md", "feature-delivery.md"}
 ENTRY_SKILLS = (
     "cstack", "plan-feature", "iterative-implementation", "taking-feedback",
     "design-review", "hyprland-app-test", "split-to-prs", "diff-review-site",
@@ -104,8 +105,11 @@ def check(root):
         except (OSError, UnicodeError, ValueError) as error:
             errors.append(f"{entry.relative_to(root)}: {error}")
     playbooks = skills / "cstack/playbooks"
-    if sorted(path.name for path in playbooks.glob("*.md")) != ["feature-delivery.md"]:
-        errors.append("cstack: this scaffold must contain exactly the feature-delivery playbook")
+    present = {path.name for path in playbooks.glob("*.md")}
+    for name in sorted(PLAYBOOKS - present):
+        errors.append(f"cstack: missing playbook {name}")
+    for name in sorted(present - PLAYBOOKS):
+        errors.append(f"cstack: unexpected playbook {name}")
     documents = [root / "README.md", *entries]
     documents += sorted(playbooks.glob("*.md"))
     documents += sorted((skills / "taking-feedback/references").glob("*.md"))
@@ -132,6 +136,9 @@ def check(root):
     entry = skills / "cstack/SKILL.md"
     if entry.is_file():
         targets = links.get(entry, set())
+        for name in sorted(PLAYBOOKS & present):
+            if (playbooks / name).resolve() not in targets:
+                errors.append(f"cstack: no link to playbook {name}")
         for name in ENTRY_SKILLS[1:]:
             if (skills / name / "SKILL.md").resolve() not in targets:
                 errors.append(f"cstack: no declared route to {name}")
@@ -159,7 +166,7 @@ def main():
     if errors:
         print(f"Scaffold check failed: {len(errors)} problem(s)")
         return 1
-    print(f"PASS: {len(REQUIRED_SKILLS)} required skill packages, one playbook, metadata and local routes/links")
+    print(f"PASS: {len(REQUIRED_SKILLS)} required skill packages, {len(PLAYBOOKS)} playbooks, metadata and local routes/links")
     print("This validates packaging, not agent behavior or software design quality.")
     return 0
 

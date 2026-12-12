@@ -1,17 +1,16 @@
 # c-stack
 
 A small collection of skills for turning a feature description into a
-well-designed, tested change that is ready for a pull request. It has
-**one playbook: feature delivery**. The agent commits verified slices locally and
+well-designed, tested change that is ready for a pull request. The agent commits verified slices locally and
 requests independent reviews within the agreed budget. It does not push, open PRs
 or install skills globally by default.
 
 ## Start here
 
-Read **[the cstack entry skill](skills/cstack/SKILL.md)**, then its
-**[feature-delivery playbook](skills/cstack/playbooks/feature-delivery.md)**.
-The entry introduces the skills. The playbook explains when to use them, from
-planning through handover. Each supporting skill explains how to do its part.
+Start with [Cstack](skills/cstack/SKILL.md) and choose a playbook:
+
+- [Deliver a feature](skills/cstack/playbooks/feature-delivery.md) takes a brief or an existing plan through implementation, verification and review.
+- [Evaluate a skill](skills/cstack/playbooks/evaluate-skills.md) uses a past engineering decision to see how an agent handles the same problem without seeing the answer.
 
 The skills live under `skills/`. Read the linked `SKILL.md` and its relevant
 references. Use the scripts
@@ -23,7 +22,7 @@ skill for platform and tool requirements.
 
 | Skill | Role |
 | --- | --- |
-| [cstack](skills/cstack/SKILL.md) | Start here for the feature-delivery playbook and skill list |
+| [cstack](skills/cstack/SKILL.md) | Choose a playbook or find an individual skill |
 | [plan-feature](skills/plan-feature/SKILL.md) | Make a plan with the user or propose one yourself |
 | [iterative-implementation](skills/iterative-implementation/SKILL.md) | Implement, commit and review slices, then verify the complete change |
 | [taking-feedback](skills/taking-feedback/SKILL.md) | Investigate feedback and finish the necessary fixes |
@@ -73,7 +72,7 @@ required step for every feature.
 
 ```text
 skills/
-  cstack/                    # Entry plus the only top-level playbook
+  cstack/                    # Entry and playbooks
   plan-feature/              # Architectural planning plus a proposal-writing guide
   how/                       # Codebase investigation
   why/                       # Historical design rationale

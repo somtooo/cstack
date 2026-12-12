@@ -10,6 +10,9 @@ The feature looks simple: cap domestic shipping. But the invoice calculates one
 of its amounts independently. A patch to the pricing function alone can produce
 an invoice that disagrees with itself.
 
+This exercise starts with an accepted design. To test how an agent arrives at a
+design or reviews a real patch, use the [evaluation playbook](../skills/cstack/playbooks/evaluate-skills.md).
+
 ## Run it again
 
 From the collection root, use [the project generator](../tests/feature_delivery.py)
