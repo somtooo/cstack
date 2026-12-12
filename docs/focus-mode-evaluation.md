@@ -60,3 +60,45 @@ The save recommendation has a similar gap. `save_workspace` returns no success s
 These are changes to try, not measured improvements. Both agents used the earlier instructions. A useful repeat would keep the same source, brief and model for each task and check whether the planner resolves the counterexample and the reviewer catches risks in its own corrections. Don't put those hints in the prompts.
 
 This exercise did not test implementation, a full scripted review, GUI behavior or the revised instructions. It tells us what happened in two sessions, not how often another agent would do the same.
+
+## Follow-up: both models tried both jobs
+
+We froze Cstack at `a4c830f` for all four runs. We used the same brief and source revisions as above, including the same 11-file review patch. Each task had one prompt, identical except for its working directory. Both reviewers had Git access, a saved diff and the original versions of the changed files. All four could run lightweight checks. None could build or launch Endo as part of the task.
+
+Each run started a new session in a separate shallow repository. Each process saw only its own project under the development directory, a private temporary directory and no globally installed skills from the user's skills folder. We checked the 158 bundled files and the source trees before and after. We kept the criteria and prior answers outside the projects. The reviewers saw the historical patch, not the other model's proposal.
+
+| Round | Architectural proposal | Focused review |
+| --- | --- | --- |
+| 1 | Neon High, 13m 11s | Opus High, 4m 11s |
+| 2 | Opus High, 7m 16s | Neon High, 11m 14s |
+
+OpenCode 2.2.5 recorded `claude-agent/opus` with variant `high` in both sessions. Both `agy` 1.5.29 sessions reported `gemini-4-neon-high` and were launched with `--effort high`. Those settings don't guarantee equal compute. Times include tool use. Each model ran each task once, with its own CLI, so this is a comparison of these four results, not a general model ranking.
+
+### Which design would we start with?
+
+**Neon's, with revisions.** It followed more interactions through to the user. Opus explained a simpler layout that preserves the existing width calculation, but deliberately left keyboard input going to an invisible pane. The brief protects focus in *visible* content. That doesn't require preserving focus in content that just disappeared.
+
+| Question | Neon plan | Opus plan |
+| --- | --- | --- |
+| Expansion | One live rule, including restoration and both forms of zoom. | One live rule, including all panes and both forms of zoom. |
+| Sizing | Modelled four drag targets and guarded both side resize operations. The arithmetic applies to its proposed layout, not every layout. | Transferred the center's share to the agent. Guarding `resize_pane` misses the active-dock and open-docks commands at `workspace.rs:8748–8787`, which call `resize_dock` through separate helpers. |
+| Movement | Follows native visibility and keeps panel swaps separate. | Follows native visibility without adding movement hooks. |
+| Focus | Removes the hidden editor from navigation and uses focus-loss recovery. Startup and modal ordering still need a real check. | Keeps the zero-width editor focused and reachable through region navigation. |
+| Preference lifetime | Loads once and deletes with the workspace. Treats `set_database_id` as a production path, but both it and `create_test_workspace` are test-only (`workspace.rs:7861`, `multi_workspace.rs:1683`). Doesn't settle write ordering or failure. | Loads once and deletes with the workspace. Replacing a pending task doesn't by itself explain what happens to an already submitted write or a failed final save. |
+| Upgrades | Tested ID reuse, deletion, rebuilds and an alternative rename order. | Tested ID reuse, update, deletion and rebuilds. Both proposed an independent table with cascading deletion. |
+
+Both plans need to explain how a dock knows it is expanded without reading itself during render. Neither shows that boundary clearly enough to establish safety. Both discussed alternatives, but neither sketched the second design in comparable detail.
+
+### Which review would we use?
+
+**Neon for layout coverage, Opus for the upgrade analysis.** Both found the prohibited movement changes, scattered expansion checks, repeated restoration and the collision in migration history. Neither supplied a complete transition for existing databases.
+
+- **Expansion and sizing:** Neon identified both the unnecessary second layout pass and why skipping clamping for a whole dock affects inactive siblings. Opus catalogued the guards but proposed removing several without showing that resize and clamp operations would still protect the stored size.
+- **Movement and focus:** Both correctly separated movement from expansion. Both inferred a check on every streamed token from a notification subscription without measuring notification frequency. Neon described a focus steal when `focus_on` is present, but the base already focuses that pane (`workspace.rs:8010–8014`). Opus acknowledged uncertainty, but a redirect only when expansion changes doesn't cover focus returning to an already hidden region.
+- **Restoration and upgrades:** Opus modelled five orderings, including one where an existing fork database upgrades successfully. Its headline was more absolute than its evidence. Its proposed pre-migration copy needs a destination table before the dependent domain normally runs (`db.rs:50–58`). Neon tested a collision and a rebuild but again assumed awaiting `save_workspace` guarantees success. That operation logs errors without returning them (`persistence.rs:1821`).
+
+### What this tells us about Cstack
+
+The tool records show both planners read Architect and both reviewers read the focused instructions and shared principles. All four ran SQLite experiments. Both planners rejected the stale preference design accepted in the first exercise. The new runs also show that reading an instruction doesn't guarantee following it: Neon repeated the save-success assumption despite the explicit caller check.
+
+We left the skills unchanged. The instructions already ask for production callers, failure handling and evidence for proposed fixes. The more useful next test would be a different feature with similar decisions, not another paragraph about Focus Mode. The first exercise used different permissions and an unspecified Opus effort, so the improvement in storage design can't be attributed to the wording change alone.
