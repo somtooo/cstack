@@ -33,6 +33,7 @@ class PlanGateTests(unittest.TestCase):
         self.manifest = {
             "version": 1,
             "sources": [gate.descriptor(self.design)],
+            "review_history": str(self.proof.parent / "reviews"),
             "declared_slices": ["A", "B", "C"],
             "completed_slices": [],
             "snapshot": gate.snapshot(self.root),
@@ -92,6 +93,13 @@ class PlanGateTests(unittest.TestCase):
             gate.reserve_review(directory, "integration", "full", "Final review")
         with self.rejected("cannot raise"):
             gate.reserve_review(directory, "integration", "full", "Final review", limit=3)
+
+    def test_cannot_use_a_different_features_review_history(self):
+        self.record_review()
+        self.manifest["review"]["launch"] = gate.reserve_review(
+            self.proof.parent / "other", "orders", "focused", "Other project")
+        with self.rejected("this feature's review history"):
+            self.check("accepted")
 
     def test_focused_review_cannot_satisfy_final_acceptance(self):
         self.record_review()
@@ -371,6 +379,7 @@ class PlanGateTests(unittest.TestCase):
         subprocess.run(initialize, check=True, capture_output=True)
         contents = self.manifest_path.read_bytes()
         self.assertEqual(len(json.loads(contents)["items"]), 2)
+        self.assertEqual(json.loads(contents)["review_history"], str(self.manifest_path.parent / "reviews"))
         self.assertNotEqual(subprocess.run(initialize, capture_output=True).returncode, 0)
         self.assertEqual(self.manifest_path.read_bytes(), contents)
         result = subprocess.run(["python3", script, "check", str(self.manifest_path), "--root", str(self.root), "--stage", "ready", "--slice", "A"], capture_output=True)

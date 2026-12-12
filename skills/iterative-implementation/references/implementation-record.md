@@ -72,7 +72,9 @@ discovery, why the agreed approach no longer fits, the alternative chosen, its
 costs, validation and the authority to make that choice. Recording it does not
 make it justified or authorize changing a product requirement.
 
-Links resolve relative to the implementation plan. For deleted code, link the
+Write a complete Markdown link such as `[submit](../orders.py#L6)`, not just the
+path. Paths resolve relative to the plan. Check that the referenced line exists;
+when a range adds nothing, link the first relevant line. For deleted code, link the
 surviving operation and a retained deletion diff. Retain remote evidence locally;
 the checker does not certify remote URLs.
 
@@ -111,15 +113,24 @@ changed identifiers with a durable responsibility. Each row needs `name`, an hon
 `description`, a `decision` explaining rename, removal or retention, and an `evidence`
 link. Do not rename unrelated symbols merely to follow a historical suggestion.
 
+Generate `{path, sha256}` pairs from the actual files rather than typing hashes.
+When writing the plan with Python from the skill folder, use
+`from scripts.check_implementation_plan import descriptor` and call
+`descriptor(path)` on each new artifact. Never regenerate an old descriptor to
+silence a mismatch; first establish whether its contents changed.
+
 Add shared execution records to `evidence_runs`. Each has an `artifact` descriptor
 and the exact source `snapshot` it checked. Reuse one execution across obligations
 when it really covers them. Older evidence needs a substantive `reuse_reason`
 explaining why the relevant contract is unchanged or the claim is narrower.
 Do not relabel an old run as a test of changed code.
 
-Record the absolute review history directory and ongoing cycle in the implementation
-plan. Reuse them after interruptions. Keep the write-once launch records outside the
-plan; adding a launch must not change the digest the reviewer received.
+`init` sets `review_history` to a `reviews` directory beside the plan. Use a separate
+plan directory for each feature. Keep `review_history` across revisions and use its
+absolute path for `reserve --history`. For an older plan without this field, set it
+to the existing launch directory before self-review. Record the ongoing `review_cycle`
+before launching and reuse it after interruptions. The directory contents stay outside
+the digest so recording a launch does not change the plan the reviewer received.
 
 After settling decisions, names and execution records, compute:
 

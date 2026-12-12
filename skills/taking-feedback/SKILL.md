@@ -11,9 +11,9 @@ those questions separately.
 
 ## 1. Establish what's wrong
 
-Read the requirements, agreed design and entire report. Keep every finding using
-[the evidence guide](references/repair-gate.md), but group examples that share a
-cause. Explain what should happen, what happened instead and why the difference matters.
+Read the requirements, agreed design and entire report. Account for every finding,
+but group examples that share a cause. Explain what should happen, what happened
+instead and why the difference matters.
 
 For a user report, [verify the behavior](../verify-behavior/SKILL.md) before editing.
 If you discover a different failure, record it separately. For a design or maintenance
@@ -23,6 +23,8 @@ tests hard to maintain even when they all pass.
 Decide whether the change introduced the problem, must fix an existing problem to
 meet the requirements, or can leave it outside this work. Keep uncertainty visible.
 A rare risk of data loss deserves investigation even if you can't reproduce it locally.
+
+If asked only to investigate, report the diagnosis and limits without editing.
 
 ## 2. Find the rule behind the example
 
@@ -36,6 +38,9 @@ that should follow the rule but could bypass the fix, and a nearby case that mus
 behave as it does today. Explain why the same design handles both. If you cannot,
 reconsider where the decision belongs rather than adding another exception.
 
+For a maintenance finding, compare what would change with what must stay equivalent.
+For example, check which scenarios a shared test helper would have to preserve.
+
 ## 3. Choose the repair
 
 First consider deleting unnecessary behavior or reusing an existing operation. A
@@ -46,7 +51,16 @@ who should own it. Prefer the simplest complete design, not the fewest changed l
 If the problem recurs or a repair causes another failure, [challenge the premise](../principle-attack-the-premise/SKILL.md)
 before patching again. Record what the earlier fix assumed and what disproved it.
 
-For a change with wider effects, check its [blast radius](../blast-radius/SKILL.md).
+If the report contains only rejected claims or mechanical cleanup, explain the
+rejections, finish the cleanup and check that behavior stayed the same. Commit it
+with the related work or separately if that work was already reviewed. No repair
+review is needed. A new feature isn't a repair just because someone commented on it.
+
+For substantive changes, follow [the evidence guide](references/repair-gate.md) from
+the start. Capture the failing behavior **before editing**, or document the existing
+responsibilities for a structural change. Check the [blast radius](../blast-radius/SKILL.md)
+when the change can affect other parts of the system.
+
 Use [the decision guide](references/decision.md) before production edits. Record
 one decision per coherent repair, including the rule, affected paths, counterexample
 and behavior to preserve. If the scope changes, retain the old decision and record
@@ -60,23 +74,21 @@ report, repeat the same interaction. Use [test behavior, not implementation](../
 to decide which checks belong in the permanent suite. A useful investigation need
 not leave a new test for every example.
 
-Run the decision check. Commit verified repairs locally unless instructed otherwise,
-keeping unrelated work out. Capture final evidence on that commit. For substantive repairs, follow [the evidence guide](references/repair-gate.md)
-through the final check. Inspect actual failures: a test that failed during setup
-never exercised the bug. Share runs that genuinely cover several promises.
+Inspect actual failures: a test that failed during setup never exercised the bug.
+Share runs that genuinely cover several promises. Run the decision check, commit
+verified repairs locally unless instructed otherwise, and capture final evidence
+on that commit. Keep unrelated changes out.
 
 ## 5. Finish the work
 
-Substantive repairs require a fresh [repair and preservation review](references/repair-review-prompt.md)
-on the exact repair, separate from a final whole-feature review. Follow the agreed
-review budget. Tell the person or agent managing the work what needs review and why.
-Only the one managing the budget launches reviews, including retries. When working
-alone, that responsibility is yours. If permission is missing, report the blocker; a waiver isn't a pass.
-Read the report and evidence yourself. Investigate new findings before accepting it.
+For substantive repairs, request a fresh [repair and preservation review](references/repair-review-prompt.md)
+on the exact repair, separate from the whole-feature review. Only the lead agent
+manages spending and launches reviews. If working alone, that responsibility is yours.
+Respect the budget. Missing permission blocks a required review; a waiver isn't a pass.
+Investigate new findings and run the evidence guide's final check before acceptance.
 
-Unless asked only to investigate, finish necessary cleanup too. Check mechanical
-changes yourself without buying another review when policy permits. A one-line
-change to behavior or ownership is not mechanical. Say which edits a review covered.
+Finish necessary cleanup without buying a review just for it. A one-line change to
+behavior or ownership is not mechanical. Say which edits a review covered.
 
 Account for every finding. Explain what you fixed, narrowed, rejected or couldn't
 establish, with the evidence for each decision. Passing tests, a completed review

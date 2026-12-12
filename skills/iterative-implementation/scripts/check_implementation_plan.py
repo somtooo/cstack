@@ -125,6 +125,8 @@ def continuity(manifest, stage, selected_slice, final):
         require(receipt.get("status") == "accepted", "previous receipt was not accepted")
         if receipt.get("feature_base"):
             require(receipt["feature_base"] == manifest.get("feature_base"), "feature base changed")
+        if receipt.get("review_history"):
+            require(receipt["review_history"] == manifest.get("review_history"), "review history changed")
         changes = []
         if receipt.get("declared_slices") != slices:
             changes.append("slices")
@@ -302,7 +304,12 @@ def check(manifest, path, root, stage, selected_slice, final=False):
                 "review execution incomplete or mismatched")
         if final:
             require(review.get("mode") == "full", "final acceptance needs a full design review")
-        launch = json.loads(artifact(review.get("launch")).read_text())
+        launch_path = artifact(review.get("launch"))
+        require(str(launch_path.resolve().parent) == manifest.get("review_history")
+                and re.fullmatch(r"launch-[0-9]{4,}[.]json", launch_path.name),
+                "use the launch from this feature's review history")
+        launch = json.loads(launch_path.read_text())
+        require(isinstance(launch, dict), "invalid review launch")
         require(launch.get("mode") in ("focused", "repair", "full") and launch["mode"] == review.get("mode"),
                 "review mode differs from the recorded launch")
         require(launch.get("cycle") and launch["cycle"] == execution.get("cycle")
@@ -360,7 +367,21 @@ def main():
             items = [{"id": identifier, "title": title, "source": location, "owner_slice": "unassigned", "status": "pending", "summary": "", "code": [], "evidence": []}
                      for source in sources for identifier, title, location in headings(Path(source["path"]))]
             require(items, "source has no stable ID headings (for example D1. or R1.)")
-            write_once(arguments.out, {"version": 1, "sources": sources, "declared_slices": [], "completed_slices": [], "previous": None, "replanning": {}, "snapshot": None, "items": items, "naming_audit": [], "evidence_runs": [], "self_review": None, "decision": None})
+            write_once(arguments.out, {
+                "version": 1,
+                "sources": sources,
+                "review_history": str(Path(arguments.out).resolve().parent / "reviews"),
+                "declared_slices": [],
+                "completed_slices": [],
+                "previous": None,
+                "replanning": {},
+                "snapshot": None,
+                "items": items,
+                "naming_audit": [],
+                "evidence_runs": [],
+                "self_review": None,
+                "decision": None,
+            })
         elif arguments.command == "snapshot":
             write_once(arguments.out, snapshot(arguments.root))
         elif arguments.command == "digest":
@@ -375,7 +396,17 @@ def main():
             check(manifest, arguments.manifest, arguments.root, arguments.stage, arguments.slice, arguments.final)
             if arguments.receipt:
                 require(arguments.stage == "accepted", "only accepted checks issue a receipt")
-                write_once(arguments.receipt, {"status": "accepted", "feature_base": manifest.get("feature_base"), "manifest": descriptor(arguments.manifest), "snapshot": manifest["snapshot"], "plan_digest": plan_digest(manifest, arguments.manifest.parent), "declared_slices": manifest["declared_slices"], "completed_slices": sorted(set(manifest["completed_slices"]) | {arguments.slice}), "owners": {item["id"]: item["owner_slice"] for item in manifest["items"]}})
+                write_once(arguments.receipt, {
+                    "status": "accepted",
+                    "feature_base": manifest.get("feature_base"),
+                    "review_history": manifest["review_history"],
+                    "manifest": descriptor(arguments.manifest),
+                    "snapshot": manifest["snapshot"],
+                    "plan_digest": plan_digest(manifest, arguments.manifest.parent),
+                    "declared_slices": manifest["declared_slices"],
+                    "completed_slices": sorted(set(manifest["completed_slices"]) | {arguments.slice}),
+                    "owners": {item["id"]: item["owner_slice"] for item in manifest["items"]},
+                })
             print(f"PASS: {arguments.stage}; coverage/freshness only, not semantic correctness")
         return 0
     except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as error:

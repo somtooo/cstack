@@ -2,7 +2,8 @@
 
 ## Choose evidence that fits the claim
 
-Use `triage.py init` on the whole review and check the extracted findings by hand.
+For a substantive repair, use `triage.py init` on the whole review and check the
+extracted findings by hand.
 If there are no IDs, write the blocks yourself. Use one class for examples of the
 same underlying problem. A class describes the rule, not a single example.
 
@@ -16,7 +17,8 @@ same underlying problem. A class describes the rule, not a single example.
   setup, compare the scenarios and assertions, not just the number of tests.
 
 Separate any behavior change into its own finding. For mechanical cleanup alone,
-record the comparison and checks in triage and self-review. Don't claim a full
+record the comparison and checks in the existing work notes. No mutation or hunk
+audit is required. Don't claim a full
 repair review or require one solely for cleanup. For substantive changes, including
 structural redesign, use the complete procedure below. A mixed report can contain
 all three kinds. Keep completed records when moving to a new revision.

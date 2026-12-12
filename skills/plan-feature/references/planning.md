@@ -53,8 +53,10 @@ as the design changes, and give the user its absolute HTML path.
 End with a short implementation outline. Each horizontal slice completes one
 narrow responsibility, including its callers and checks. State the result, the
 code to change, dependencies, and how to verify both the new behavior and the
-existing behavior it could affect. Order slices by dependency and risk. Give each slice a short identifier and a
-title that would make sense as a commit. Use stable headings such as `### D1. Validate an order before submission` for decisions the implementation must preserve.
+existing behavior it could affect. Order slices by dependency and risk. Give each
+slice a short identifier and a title that would make sense as a commit. Use stable
+headings such as `### D1. Validate an order before submission` for decisions the
+implementation must preserve.
 
 Prefer one PR unless the design has parts worth reviewing separately. Leave agent
 assignments and execution logs out of the architectural explanation.

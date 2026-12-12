@@ -38,6 +38,9 @@ Integrate and check the result yourself.
 [Verify the behavior](../verify-behavior/SKILL.md) and choose [tests worth keeping](../principle-test-behavior-not-implementation/SKILL.md).
 Read the complete operations and callers against the [design principles](../design-review/references/design-principles.md).
 Look for a path that bypasses the new rule and a nearby case it should leave alone.
+For ordinary feature work, record the checks that answer those questions. Reserve
+the full repair procedure for substantive fixes, not every new slice.
+
 Check earlier slices too. Reopen any decision the new work invalidates.
 
 **Make one local commit per verified horizontal slice** unless the user or repository
@@ -51,9 +54,9 @@ review and preserve the actual revision of each test run.
 Run `ready`. As the lead agent, you alone manage review spending. Follow the
 [review launch guide](references/slice-review.md) for every launch, including repairs
 and retries. Use [design-review](../design-review/SKILL.md) in focused mode on the
-cumulative change. For reviewers use `agy --model gemini-4-neon-high --effort high
---mode plan --sandbox`; for authorized implementation workers use the same model
-and effort with `--mode auto`. Check availability first. Never silently substitute.
+cumulative change. Use `agy --model gemini-4-neon-high --effort high` with
+`--mode plan --sandbox` for reviewers or `--mode auto` for authorized implementation
+workers. Check availability first. Never silently substitute.
 
 Use [taking-feedback](../taking-feedback/SKILL.md) for reports, failed checks and
 review findings. Commit verified repairs separately. One fresh repair review may
@@ -67,8 +70,8 @@ user requested just one slice, report its result and what remains.
 ## 5. Finish the feature
 
 Read the entire diff from the original base. Finish necessary cleanup, including
-tests, names, documentation and obsolete code. Run integration checks and `ready
---final`. Request one independent **full** design review of that entire range.
+tests, names, documentation and obsolete code. Run integration checks and
+`ready --final`. Request one independent **full** design review of that entire range.
 Use the same launch policy and resolve its findings. Renew affected checks and
 reviews for substantive repairs. Run `accepted --final` on the reviewed source.
 

@@ -7,7 +7,7 @@ attempt does not authorize a retry. Do not pay just to approve mechanical cleanu
 
 ## Before spending a round
 
-Use one history directory for the feature, outside the source tree. Keep it when
+Use the plan’s `review_history` directory for the whole feature, including after
 resuming. Give the same unresolved work the same `--cycle` across fixes, slice
 names and reviewers. A genuinely separate review of the finished feature can start
 its own cycle; renaming an unresolved problem cannot. All cycles share the user's
