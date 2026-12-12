@@ -23,11 +23,14 @@ design principles to the implementation, names, tests and proposed alternatives.
 Check deviations against the original requirements rather than accepting them
 because the implementation plan recorded them.
 
-Challenge likely defects with source and focused checks. For user-facing claims,
-[verify the behavior](../../verify-behavior/SKILL.md) and establish why the result is wrong.
-Separate observed failures, source-established defects and unverified risks.
-Structural findings do not require an invented runtime failure. Explain checks
-that could not run and limit conclusions to the evidence.
+Before calling something a regression, follow the same action in the base version.
+For user-facing claims, [verify the behavior](../../verify-behavior/SKILL.md).
+For each finding, say what you observed, what the source proves and what
+remains uncertain. A structural problem doesn't need a runtime failure.
+
+Check the proposed fix from the caller that would use it. What does the caller
+already hold, and what does the operation actually guarantee when it returns?
+If the fix depends on an assumption you couldn't check, say so.
 
 ## Report
 

@@ -45,14 +45,15 @@ establishes and what remains unknown. Keep prototypes isolated from production c
 
 ## 4. Revise and recommend
 
-Use the evidence to improve or reject either design, not just defend an early
-favorite. Compare the revised designs using the
-[design principles](../design-review/references/design-principles.md). Recommend
-one and explain the advantages, retained costs and reasons for rejecting the other.
-Distinguish conclusions established from source from those observed in an experiment.
+Compare the designs using the [design principles](../design-review/references/design-principles.md).
+Take the strongest counterexample you found against your preferred design and
+walk through it again. If it still breaks a requirement, revise the design or
+reject it, even if the user could work around the problem.
 
-If an essential assumption remains unverified, mark the recommendation as provisional
-and say what would settle it. Do not call the design ready for implementation.
+Recommend one design and explain what you give up by choosing it. Distinguish
+what the source shows from what you observed in an experiment. If an essential
+assumption remains unverified, mark the proposal as provisional and explain
+what would settle it.
 
 ## Supporting principles
 

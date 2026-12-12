@@ -127,8 +127,8 @@ python3 -B -m unittest discover -s skills/iterative-implementation/scripts -p 't
 These checks validate the package layout, links between skills and existing
 workflow tools. They also check that supporting skills can be reached through links
 from the entry skill. They do not prove that an agent follows the instructions or produces
-a good design. For a repeatable exercise with real agents, see the
-[feature delivery evaluation](docs/feature-delivery-evaluation.md). For the
+a good design. See how agents handled a [small CLI change](docs/feature-delivery-evaluation.md)
+or [planned and reviewed Focus Mode](docs/focus-mode-evaluation.md). For the
 reasoning behind the skills, see [lessons from Focus Mode](docs/lessons-and-skill-responsibilities.md).
 
 The imported UI/site tools have their own documented dependencies. Scaffold checks

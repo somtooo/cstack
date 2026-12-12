@@ -34,6 +34,10 @@ actual files, diff and reachable Git history for missing inputs and leaked answe
 A worktree can still expose later commits. Keep grading notes, private chats,
 credentials and real user data out of the agent's reach.
 
+Check that the agent can read the inputs and return its work without waiting for
+interactive approval. For example, a reviewer with no shell access can read a
+saved patch and return the report in chat.
+
 Write the request as a user would. Say what to deliver and what the agent may run,
 without hinting at the expected findings. Save the prompt, revisions and model
 settings. Use only authorized tools, models and spending. Don't let the agent
