@@ -2,8 +2,9 @@
 
 A small collection of skills for turning a feature description into a
 well-designed, tested change that is ready for a pull request. It has
-**one playbook: feature delivery**. Implementation commits verified slices locally. It uses independent reviews within
-the agreed budget. It does not push, open PRs or install skills globally by default.
+**one playbook: feature delivery**. The agent commits verified slices locally and
+requests independent reviews within the agreed budget. It does not push, open PRs
+or install skills globally by default.
 
 ## Start here
 
@@ -12,8 +13,8 @@ Read **[the cstack entry skill](skills/cstack/SKILL.md)**, then its
 The entry introduces the skills. The playbook explains when to use them, from
 planning through handover. Each supporting skill explains how to do its part.
 
-The skills live under `skills/` and are not installed globally. To use one, load it
-by reading the linked `SKILL.md` and its relevant references. Use the scripts
+The skills live under `skills/`. Read the linked `SKILL.md` and its relevant
+references. Use the scripts
 in that same package. Python 3.9+ and Git support the core checks. Independent
 implementation reviews require `agy` and access to Gemini 4 Neon High. See each
 skill for platform and tool requirements.
@@ -62,7 +63,8 @@ Its [implementation-record guide](skills/iterative-implementation/references/imp
 explains `check_implementation_plan.py` and its evidence format. Model and CLI
 settings are in the skill itself. The original architectural plan stays unchanged.
 
-Use [Verify behavior](skills/verify-behavior/SKILL.md) to check what people actually experience: browser checks for web UI, API checks for
+Use [Verify behavior](skills/verify-behavior/SKILL.md) to check what people actually
+experience: browser checks for web UI, API checks for
 services, command-line checks for CLI tools, and public-interface tests for
 libraries. The Hyprland skill is only for desktop apps on Hyprland; it is not a
 required step for every feature.
@@ -126,7 +128,9 @@ python3 -B -m unittest discover -s skills/iterative-implementation/scripts -p 't
 These checks validate the package layout, links between skills and existing
 workflow tools. They also check that supporting skills can be reached through links
 from the entry skill. They do not prove that an agent follows the instructions or produces
-a good design. The complete workflow still needs to be tried on a real feature.
+a good design. For a repeatable exercise with real agents, see the
+[feature delivery evaluation](docs/feature-delivery-evaluation.md). For the
+reasoning behind the skills, see [lessons from Focus Mode](docs/lessons-and-skill-responsibilities.md).
 
 The imported UI/site tools have their own documented dependencies. Scaffold checks
 do not launch apps, download browsers, drive the desktop, install plugins or use

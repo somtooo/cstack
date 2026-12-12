@@ -1,4 +1,6 @@
-# Scaffold status
+# Initial scaffold: historical notes
+
+This describes the initial import, not the current workflow. See the [current skill map](../README.md) and [design decisions](lessons-and-skill-responsibilities.md).
 
 The owner authorized a new c-stack source collection with one feature-delivery
 playbook and the relevant current skill packages. The initial entry and planner
