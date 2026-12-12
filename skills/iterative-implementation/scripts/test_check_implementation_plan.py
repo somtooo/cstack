@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 
-SPEC = importlib.util.spec_from_file_location("plan_gate", Path(__file__).with_name("plan_gate.py"))
+SPEC = importlib.util.spec_from_file_location("implementation_plan", Path(__file__).with_name("check_implementation_plan.py"))
 gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
 
@@ -56,16 +56,70 @@ class PlanGateTests(unittest.TestCase):
     def rejected(self, message):
         return self.assertRaisesRegex(ValueError, message)
 
-    def test_ready_and_accepted(self):
-        self.check()
+    def record_review(self, mode="focused", report=None):
         execution = self.proof.parent / "execution.json"
-        execution.write_text(json.dumps({"status": "complete", "exit_code": 0, "session": "fixture-session-identifier", "before": self.manifest["snapshot"], "after": self.manifest["snapshot"]}))
+        execution.write_text(json.dumps({"cycle": "orders", "round": 1, "base": self.manifest.get("feature_base"), "commit": self.manifest["snapshot"]["head"], "status": "complete", "exit_code": 0, "session": "fixture-session-identifier", "before": self.manifest["snapshot"], "after": self.manifest["snapshot"]}))
         self.manifest["review"] = {
+            "mode": mode, "launch": gate.reserve_review(self.proof.parent / "reviews", "orders", mode, "Inspect the change"),
             "execution": gate.descriptor(execution),
             "snapshot": self.manifest["snapshot"], "plan_digest": gate.plan_digest(self.manifest, self.manifest_path.parent), "slice": "A",
-            "prompt": gate.descriptor(self.proof), "report": gate.descriptor(self.proof), "trace": gate.descriptor(self.proof), "triage": gate.descriptor(self.proof),
+            "prompt": gate.descriptor(self.proof), "report": gate.descriptor(report or self.proof), "trace": gate.descriptor(self.proof), "triage": gate.descriptor(self.proof),
             "reviewer": "Independent fixture reviewer", "session": "fixture-session-identifier", "disposition": "no-blocking-findings",
         }
+
+    def test_review_budget_survives_changes_of_scope(self):
+        directory = self.proof.parent / "reviews"
+        gate.reserve_review(directory, "orders", "focused", "Review slice A")
+        gate.reserve_review(directory, "orders", "repair", "Review repair in slice B")
+        with self.rejected("user review limit"):
+            gate.reserve_review(directory, "another", "full", "Verify combined change", limit=2)
+        with self.rejected("reassessment"):
+            gate.reserve_review(directory, "orders", "full", "Review again")
+        gate.reserve_review(directory, "orders", "repair", "Check new owner",
+                            reassessment="Callers bypassed the previous operation")
+        with self.rejected("progress and preservation"):
+            gate.reserve_review(directory, "orders", "full", "Review again", progress="Other paths pass")
+        gate.reserve_review(directory, "orders", "full", "Verify final integration",
+                            progress="All supported callers now pass", preservation="Existing tests still pass")
+        with self.rejected("no fifth"):
+            gate.reserve_review(directory, "orders", "focused", "Review one more time")
+
+    def test_focused_review_cannot_satisfy_final_acceptance(self):
+        self.record_review()
+        self.check("accepted")
+        with self.rejected("full design review"):
+            gate.check(self.manifest, self.manifest_path, self.root, "accepted", "A", final=True)
+        self.manifest["review"]["mode"] = "full"
+        with self.rejected("recorded launch"):
+            gate.check(self.manifest, self.manifest_path, self.root, "accepted", "A", final=True)
+
+    def test_final_acceptance_runs_bundled_checker_on_pinned_range(self):
+        fixture = Path(__file__).resolve().parents[2] / "design-review/test_check_design_review.py"
+        spec = importlib.util.spec_from_file_location("review_fixture", fixture)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        review = module.DesignReviewGateTests()
+        review.setUp()
+        self.addCleanup(review.doCleanups)
+        base, commit = review.git_feature()
+        root = self.proof.parent / "candidate"
+        subprocess.run(["git", "clone", "-q", str(review.root), str(root)], check=True)
+        snapshot = gate.snapshot(root)
+        self.manifest.update(feature_base=base, snapshot=snapshot, declared_slices=["A"])
+        self.manifest["evidence_runs"][0]["snapshot"] = snapshot
+        for item in self.manifest["items"]:
+            item["code"] = [f"[helper]({root / 'src/helper.txt'}#L1)"]
+        self.manifest["naming_audit"][0]["evidence"] = self.manifest["items"][0]["code"][0]
+        self.seal()
+        self.record_review("full", review.final_path)
+        gate.check(self.manifest, self.manifest_path, root, "accepted", "A", final=True)
+        review.project_path.unlink()
+        with self.assertRaises(subprocess.CalledProcessError):
+            gate.check(self.manifest, self.manifest_path, root, "accepted", "A", final=True)
+
+    def test_ready_and_accepted(self):
+        self.check()
+        self.record_review()
         self.check("accepted")
         self.manifest["items"][0]["summary"] = "Changed decision after the independent review."
         with self.rejected("self-review decisions"):
@@ -259,8 +313,7 @@ class PlanGateTests(unittest.TestCase):
 
     def test_cli_checks_decision_and_binds_it_to_self_review(self):
         bundled_decision = Path(__file__).resolve().parents[2] / "taking-feedback/scripts/decision.py"
-        default_decision = bundled_decision if bundled_decision.is_file() else Path.home() / ".agents/skills/taking-feedback/scripts/decision.py"
-        decision_script = Path(os.environ.get("DECISION_SCRIPT", str(default_decision)))
+        decision_script = Path(os.environ.get("DECISION_SCRIPT", str(bundled_decision)))
         spec = importlib.util.spec_from_file_location("shared_decision", decision_script)
         decision = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(decision)

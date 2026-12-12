@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check a design ledger's coverage and freshness, not the truth of its claims."""
+"""Check implementation-plan coverage and evidence freshness, not claim correctness."""
 import argparse
 import hashlib
 import json
@@ -123,6 +123,8 @@ def continuity(manifest, stage, selected_slice, final):
         receipt = json.loads(artifact(previous).read_text())
         require(isinstance(receipt, dict), "previous receipt must be an object")
         require(receipt.get("status") == "accepted", "previous receipt was not accepted")
+        if receipt.get("feature_base"):
+            require(receipt["feature_base"] == manifest.get("feature_base"), "feature base changed")
         changes = []
         if receipt.get("declared_slices") != slices:
             changes.append("slices")
@@ -169,6 +171,45 @@ def validate_snapshot(value):
     require(isinstance(value["root"], str) and Path(value["root"]).is_absolute(), "snapshot root must be absolute")
     require(isinstance(value["head"], str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value["head"]), "snapshot needs full HEAD")
     require(isinstance(value["tree"], str) and re.fullmatch(r"[0-9a-f]{64}", value["tree"]), "snapshot needs content digest")
+
+
+def reserve_review(directory, cycle, mode, reason, limit=None, reassessment=None, progress=None, preservation=None):
+    """One write-once record per launch, including interrupted attempts."""
+    require(cycle.strip() and reason.strip(), "identify the unresolved work and why it needs review")
+    directory.mkdir(parents=True, exist_ok=True)
+    history = sorted(directory.glob("launch-*.json"))
+    require(limit is None or len(history) < limit, "user review limit reached")
+    previous = [json.loads(path.read_text()) for path in history]
+    number = 1 + sum(row["cycle"] == cycle for row in previous)
+    require(number <= 4, "no fifth review; ask the user how to proceed")
+    record = {"cycle": cycle, "round": number, "mode": mode, "reason": reason}
+    if number == 3:
+        require(reassessment and substantive(reassessment), "round 3 needs a design reassessment")
+        record["reassessment"] = reassessment
+    if number == 4:
+        require(substantive(progress) and substantive(preservation),
+                "round 4 needs evidence of progress and preservation")
+        record.update(progress=progress, preservation=preservation)
+    path = directory / f"launch-{len(history) + 1:04d}.json"
+    write_once(path, record)
+    return descriptor(path)
+
+
+def check_full_review(manifest, root, review, execution):
+    base = manifest.get("feature_base")
+    head = manifest["snapshot"]["head"]
+    require(isinstance(base, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base)
+            and base != head, "pin the full feature base before reviewing")
+    require(execution.get("base") == base and execution.get("commit") == head,
+            "full review execution must match feature base and candidate commit")
+    git(root, "merge-base", "--is-ancestor", base, head)
+    require(not git(root, "status", "--porcelain", "--untracked-files=all"),
+            "full review needs a clean committed candidate; isolate unrelated work")
+    report = artifact(review["report"])
+    require(report.name == "design-review.md", "use the full review checkout's design-review.md")
+    checker = Path(__file__).resolve().parents[2] / "design-review/check-design-review.py"
+    subprocess.run([sys.executable, str(checker), "--root", str(report.parent),
+                    "--commit", head, "--base", base], check=True)
 
 
 def check(manifest, path, root, stage, selected_slice, final=False):
@@ -250,6 +291,16 @@ def check(manifest, path, root, stage, selected_slice, final=False):
                 and execution.get("session") == review["session"]
                 and execution.get("before") == manifest["snapshot"] == execution.get("after"),
                 "review execution incomplete or mismatched")
+        if final:
+            require(review.get("mode") == "full", "final acceptance needs a full design review")
+        launch = json.loads(artifact(review.get("launch")).read_text())
+        require(launch.get("mode") in ("focused", "repair", "full") and launch["mode"] == review.get("mode"),
+                "review mode differs from the recorded launch")
+        require(launch.get("cycle") and launch["cycle"] == execution.get("cycle")
+                and launch.get("round") == execution.get("round") in range(1, 5),
+                "review execution differs from the reserved cycle or round")
+        if final:
+            check_full_review(manifest, root, review, execution)
 
 
 def write_once(path, value):
@@ -275,16 +326,27 @@ def main():
     inspect.add_argument("--final", action="store_true")
     inspect.add_argument("--receipt", help="write-once accepted receipt for the next ledger revision")
     decision_script = Path(__file__).resolve().parents[2] / "taking-feedback/scripts/decision.py"
-    if not decision_script.is_file():
-        decision_script = Path.home() / ".agents/skills/taking-feedback/scripts/decision.py"
     inspect.add_argument("--decision-script", default=str(decision_script),
-                         help="shared decision checker (adjacent skill, then global; explicit override wins)")
+                         help="shared decision checker (bundled by default; explicit override wins)")
+    reserve = commands.add_parser("reserve", help="record one authorized review before launch")
+    reserve.add_argument("--history", type=Path, required=True)
+    reserve.add_argument("--cycle", required=True)
+    reserve.add_argument("--mode", choices=("focused", "repair", "full"), required=True)
+    reserve.add_argument("--reason", required=True)
+    reserve.add_argument("--limit", type=int, help="total authorized launches for this feature")
+    reserve.add_argument("--reassessment")
+    reserve.add_argument("--progress")
+    reserve.add_argument("--preservation")
     binding = commands.add_parser("digest")
     binding.add_argument("manifest", type=Path)
     binding.add_argument("--candidate", action="store_true", help="digest without self-review receipt")
     arguments = parser.parse_args()
     try:
-        if arguments.command == "init":
+        if arguments.command == "reserve":
+            print(json.dumps(reserve_review(arguments.history, arguments.cycle, arguments.mode,
+                                            arguments.reason, arguments.limit, arguments.reassessment,
+                                            arguments.progress, arguments.preservation)))
+        elif arguments.command == "init":
             sources = [descriptor(source) for source in arguments.source]
             items = [{"id": identifier, "title": title, "source": location, "owner_slice": "unassigned", "status": "pending", "summary": "", "code": [], "evidence": []}
                      for source in sources for identifier, title, location in headings(Path(source["path"]))]
@@ -304,7 +366,7 @@ def main():
             check(manifest, arguments.manifest, arguments.root, arguments.stage, arguments.slice, arguments.final)
             if arguments.receipt:
                 require(arguments.stage == "accepted", "only accepted checks issue a receipt")
-                write_once(arguments.receipt, {"status": "accepted", "manifest": descriptor(arguments.manifest), "snapshot": manifest["snapshot"], "plan_digest": plan_digest(manifest, arguments.manifest.parent), "declared_slices": manifest["declared_slices"], "completed_slices": sorted(set(manifest["completed_slices"]) | {arguments.slice}), "owners": {item["id"]: item["owner_slice"] for item in manifest["items"]}})
+                write_once(arguments.receipt, {"status": "accepted", "feature_base": manifest.get("feature_base"), "manifest": descriptor(arguments.manifest), "snapshot": manifest["snapshot"], "plan_digest": plan_digest(manifest, arguments.manifest.parent), "declared_slices": manifest["declared_slices"], "completed_slices": sorted(set(manifest["completed_slices"]) | {arguments.slice}), "owners": {item["id"]: item["owner_slice"] for item in manifest["items"]}})
             print(f"PASS: {arguments.stage}; coverage/freshness only, not semantic correctness")
         return 0
     except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as error:
