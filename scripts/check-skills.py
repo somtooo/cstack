@@ -91,14 +91,16 @@ def check(root):
     for name in REQUIRED_SKILLS:
         if not (skills / name / "SKILL.md").is_file():
             errors.append(f"{name}: required skill package is missing")
+    installed = root / "SKILL.md"
     entries = sorted(skills.glob("*/SKILL.md"))
-    for entry in entries:
+    for entry in [installed, *entries]:
         try:
             values = metadata(entry.read_text())
             name = values.get("name", "")
             if name == 'cstack' and values.get('disable-model-invocation') == 'true':
                 errors.append('cstack: allow agents to discover the entry skill by name')
-            if not NAME.fullmatch(name) or len(name) > 64 or name != entry.parent.name:
+            expected = 'cstack' if entry == installed else entry.parent.name
+            if not NAME.fullmatch(name) or len(name) > 64 or name != expected:
                 errors.append(f"{entry.relative_to(root)}: name must match its package directory")
             if not 1 <= len(values.get("description", "")) <= 1024:
                 errors.append(f"{name}: description must contain 1–1024 characters")
@@ -112,7 +114,7 @@ def check(root):
         errors.append(f"cstack: missing playbook {name}")
     for name in sorted(present - PLAYBOOKS):
         errors.append(f"cstack: unexpected playbook {name}")
-    documents = [root / "README.md", *entries]
+    documents = [root / "README.md", installed, *entries]
     documents += sorted(playbooks.glob("*.md"))
     documents += sorted((skills / "cstack").glob("philosophy.md"))
     documents += sorted((skills / "taking-feedback/references").glob("*.md"))
@@ -137,6 +139,8 @@ def check(root):
         except (OSError, UnicodeError) as error:
             errors.append(f"{document.relative_to(root)}: {error}")
     entry = skills / "cstack/SKILL.md"
+    if entry.resolve() not in links.get(installed, set()):
+        errors.append("SKILL.md: link to the bundled Cstack guide")
     if entry.is_file():
         targets = links.get(entry, set())
 

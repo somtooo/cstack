@@ -24,6 +24,8 @@ class SkillLayoutTests(unittest.TestCase):
                 f"---\nname: {name}\ndescription: A concrete skill for this operation.\n---\n\n# {name}\n"
             )
         self.entry = self.root / "skills/cstack/SKILL.md"
+        self.installed = self.root / "SKILL.md"
+        self.installed.write_text(self.entry.read_text() + "\n[Guide](skills/cstack/SKILL.md)\n")
         with self.entry.open("a") as output:
             for name in checker.ENTRY_SKILLS[1:]:
                 output.write(f"\n[{name}](../{name}/SKILL.md)\n")
@@ -47,6 +49,10 @@ class SkillLayoutTests(unittest.TestCase):
 
     def test_complete_collection(self):
         self.assertEqual(self.errors(), [])
+
+    def test_global_install_loads_the_bundled_guide(self):
+        self.installed.write_text(self.installed.read_text().replace('skills/cstack/', 'skills/how/'))
+        self.assertIn('SKILL.md: link to the bundled Cstack guide', self.errors())
 
     def test_entry_is_discoverable_by_name(self):
         self.entry.write_text(self.entry.read_text().replace('name: cstack', 'name: cstack\ndisable-model-invocation: true'))

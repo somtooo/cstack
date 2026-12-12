@@ -3,6 +3,20 @@
 Cstack is a collection of engineering playbooks for coding agents. Tell the agent
 what you want. It chooses a playbook and reads the skills it needs for that job.
 
+## Install
+
+Run this once to use Cstack across projects:
+
+```sh
+git clone https://github.com/somtooo/cstack.git ~/.agents/skills/cstack
+```
+
+Start a new agent conversation and ask: “Cstack, how does this project start up?”
+
+To update, run `git -C ~/.agents/skills/cstack pull --ff-only`.
+
+## Use it
+
 | Try asking | What you get |
 | --- | --- |
 | “Cstack, why does this request sometimes run twice?” | [Investigation](skills/cstack/playbooks/investigation.md) — an explanation, without edits |
@@ -11,13 +25,6 @@ what you want. It chooses a playbook and reads the skills it needs for that job.
 | “Cstack, simplify retries without changing the API.” | [Refactoring](skills/cstack/playbooks/refactoring.md) — simpler code and evidence that callers get the same results |
 | “Cstack, would our reviewer have caught this regression?” | [Evaluation](skills/cstack/playbooks/evaluation.md) — a fresh attempt without the answer, compared with what happened |
 
-## Use it
-
-Point your agent at [the entry skill](skills/cstack/SKILL.md), or copy the folders
-inside [skills](skills/) together into your agent's skills directory. For a Zed
-project, use `.agents/skills/`. Keep the folders side by side so the links work.
-If your agent doesn't recognize the name, explicitly load the entry skill.
-You can also use a single skill such as [design review](skills/design-review/SKILL.md).
 
 Cstack [starts with the user’s goal](skills/cstack/philosophy.md). The agent looks
 for code it can reuse and revises the design as it learns. It commits verified
