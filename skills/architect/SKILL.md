@@ -11,10 +11,15 @@ Use [how](../how/SKILL.md) if that understanding is missing.
 
 ## 1. Develop two designs
 
-Sketch two genuinely different solutions with concrete types, operations and module
-boundaries. Show how each meets the requirements. Different names for the same
-structure do not count as different designs. Do not assume the current structure
-must survive.
+[Challenge the premise](../principle-attack-the-premise/SKILL.md) behind the proposed
+change. What does the requirement actually demand beyond existing behavior?
+
+Develop two genuinely different solutions. For each, show code sketches of the
+proposed types, interfaces and function signatures, plus a short example of how
+existing code would use them. Explain the module boundaries and how the design
+meets the requirements. Label sketches as proposed code, not implemented behavior.
+Different names for the same structure do not count as different designs.
+Do not assume the current structure must survive.
 
 ## 2. Find what could make them fail
 
@@ -32,8 +37,7 @@ comparing prototypes would help. State the question and the observation that wou
 support or contradict the design before running the check.
 
 Exercise the proposed mechanism under the conditions the claim depends on. For a
-user-facing claim, check the relevant user interaction; a hand-built internal state
-does not establish user reachability. Do not add tests merely to complete a checklist
+user-facing claim, [verify the behavior](../verify-behavior/SKILL.md). Do not add tests merely to complete a checklist
 or invent a runtime failure to justify a structural choice.
 
 Keep the check code, command, output and source revision. Explain what each result

@@ -14,12 +14,19 @@ ENTRY_SKILLS = (
 )
 PLANNING_SKILLS = (
     "how", "why", "teach", "architect", "technical-writing", "unslop", "blast-radius",
+    "explain-site", "principle-attack-the-premise",
     "principle-redesign-from-first-principles", "principle-foundational-thinking",
     "principle-model-the-domain", "principle-minimize-reader-load",
     "principle-subtract-before-you-add", "principle-exhaust-the-design-space",
     "principle-experience-first",
 )
-REQUIRED_SKILLS = ENTRY_SKILLS + PLANNING_SKILLS
+IMPLEMENTATION_SKILLS = (
+    "verify-behavior", "principle-sequence-verifiable-units",
+    "principle-test-behavior-not-implementation",
+    "principle-separate-before-serializing-shared-state",
+)
+SUPPORTING_SKILLS = PLANNING_SKILLS + IMPLEMENTATION_SKILLS
+REQUIRED_SKILLS = ENTRY_SKILLS + SUPPORTING_SKILLS
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 
@@ -69,7 +76,8 @@ def local_targets(document):
             continue
         if fence is not None:
             continue
-        for target in LINK.findall(line):
+        prose = re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "", line)
+        for target in LINK.findall(prose):
             parsed = urlparse(target)
             if not parsed.scheme and parsed.path:
                 yield (document.parent / unquote(parsed.path)).resolve()
@@ -100,14 +108,19 @@ def check(root):
         errors.append("cstack: this scaffold must contain exactly the feature-delivery playbook")
     documents = [root / "README.md", *entries]
     documents += sorted(playbooks.glob("*.md"))
+    documents += sorted((skills / "taking-feedback/references").glob("*.md"))
     documents += sorted((skills / "plan-feature/references").glob("*.md"))
     documents += sorted((skills / "design-review/references").glob("*.md"))
+    documents += sorted((skills / "iterative-implementation/references").glob("*.md"))
+    documents += sorted((skills / "explain-site/references").glob("*.md"))
     links = {}
     for document in documents:
         if not document.is_file():
             errors.append(f"{document.relative_to(root)}: missing document")
             continue
         try:
+            if re.search(r"~/\.agents/skills/[a-z0-9-]+/[^\s`]+[.]py", document.read_text()):
+                errors.append(f"{document.relative_to(root)}: use the bundled script, not a global installation")
             links[document] = set(local_targets(document))
             for target in links[document]:
                 if not target.is_relative_to(root):
@@ -130,7 +143,7 @@ def check(root):
                 continue
             reached.add(document)
             pending.extend(links.get(document, set()) - reached)
-        for name in PLANNING_SKILLS:
+        for name in SUPPORTING_SKILLS:
             if (skills / name / "SKILL.md").resolve() not in reached:
                 errors.append(f"cstack: no linked path to supporting skill {name}")
     return errors

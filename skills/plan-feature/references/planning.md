@@ -22,7 +22,6 @@ short excerpts when the reader needs to see the code. Name the revision examined
 so the links and explanation can be checked later. Distinguish recorded reasons
 for an existing design from your own interpretation.
 
-
 ## The proposed design
 
 Walk through how the chosen design will work. Introduce each concept before using
@@ -40,12 +39,22 @@ Cover failure and other difficult cases when they affect the design. Explain whi
 existing behavior stays unchanged and how to check the result. Do not bury an
 unresolved architectural decision in a task list.
 
+## Present the design for human review
+
+When planning with a human, use [explain-site](../../explain-site/SKILL.md) to turn
+the proposal into a readable review page. Present the proposed design first, with
+its code sketches and diagrams beside the explanation. Keep alternatives afterward.
+Clearly distinguish current code from proposed interfaces and say which sketches
+were actually compiled or exercised. Keep the page consistent with the proposal
+as the design changes, and give the user its absolute HTML path.
+
 ## Horizontal slices
 
 End with a short implementation outline. Each horizontal slice completes one
 narrow responsibility, including its callers and checks. State the result, the
 code to change, dependencies, and how to verify both the new behavior and the
-existing behavior it could affect. Order slices by dependency and risk.
+existing behavior it could affect. Order slices by dependency and risk. Give each slice a short identifier and a
+title that would make sense as a commit. Use stable headings such as `### D1. Validate an order before submission` for decisions the implementation must preserve.
 
 Prefer one PR unless the design has parts worth reviewing separately. Leave agent
 assignments and execution logs out of the architectural explanation.

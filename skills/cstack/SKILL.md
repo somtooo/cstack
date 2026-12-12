@@ -11,16 +11,16 @@ for a pull request. Follow the [feature-delivery playbook](playbooks/feature-del
 for the steps, and read the linked skills as you need them.
 
 If the user only wants a plan, stop at the plan. Otherwise, continue until the
-agreed feature is ready for review. Ask before committing, pushing or opening a PR
-unless the user has already authorized it. Follow the user's limits on other
-agents, models and review costs.
+agreed feature is ready for a pull request. Commit verified slices locally by
+default. Push or open PRs only when authorized. Respect the user's limits on
+other agents, models and review costs.
 
 ## Skills
 
 - [plan-feature](../plan-feature/SKILL.md): Make a plan with the user or work out
   a proposed plan yourself.
-- [iterative-implementation](../iterative-implementation/SKILL.md): Implement and
-  check one part of the plan at a time.
+- [iterative-implementation](../iterative-implementation/SKILL.md): Take the plan through local commits,
+  verification, feedback and final review.
 - [taking-feedback](../taking-feedback/SKILL.md): Investigate feedback, decide
   what needs changing, and finish the fixes.
 - [design-review](../design-review/SKILL.md): Review how the completed feature fits

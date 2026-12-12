@@ -23,8 +23,9 @@ what must keep working, and what is out of scope. Separate requirements from you
 assumptions and proposed mechanisms. A test or workaround is not a requirement.
 
 Use [teach](../teach/SKILL.md) when discussing the code and design choices with
-the user. Record important assumptions. Ask about goals or tradeoffs the research
-cannot settle, or when a necessary decision is not yours to make.
+the user. When the evidence points to a good answer, choose it and explain why.
+Ask only when the answer would materially change the outcome and guessing would
+be costly or unsafe. Bring a recommendation.
 
 ## 3. Design it twice
 
@@ -39,6 +40,10 @@ Follow [the document guide](references/planning.md) and
 without the investigation chat. Present the proposed design before discussing
 alternatives, and include an implementation outline of horizontal slices.
 
-Update an existing proposal rather than creating a competing one. Deliver the
-proposal with any unresolved decisions. This skill produces the design document;
-it does not implement or publish the change.
+When planning with a human, use [explain-site](../explain-site/SKILL.md) to present
+the final design for review. Show the proposed types, interfaces, signatures and
+caller examples beside their explanations. Hand over the checked HTML page.
+
+Improve an existing draft in place. Preserve an accepted proposal; describe any
+necessary revisions separately. Identify decisions that still prevent implementation.
+Stop at the proposal.

@@ -10,7 +10,7 @@ Turn one pile of work into a few small PRs.
 
 ## Hard rules
 
-- Do not create branches, commit, push, or open PRs until the user approves the split plan.
+- Get approval before reorganizing existing commits or creating branches for a split. Pushing and opening PRs need their own authorization.
 - Never discard user work. No destructive git commands (`reset --hard`, `clean -fdx`, branch deletion, force-push, history rewrite) without explicit approval.
 - Always save a recoverable snapshot before moving work around. This often starts from dirty work on `main`, so do not assume there is already a safe branch.
 - Stage only named files or hunks. No `git add .` / `git add -A`.
@@ -42,7 +42,7 @@ Ask for approval before starting.
   fi
   ```
 
-- For each approved slice, create a branch from the right base, stage and commit only the planned files or hunks, then push and open the PR.
+- For each approved slice, create a branch from the right base, stage and commit only the planned files or hunks, then push and open the PR only if authorized.
 
 ## 4. Report back
 

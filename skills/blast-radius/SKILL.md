@@ -19,8 +19,7 @@ This is an investigation, not permission to repair product code.
    contracts, pinned versions, data formats and code that consumes the results.
    Check timing and ordering when the design depends on them.
 4. Test important assumptions with the smallest useful run against real code.
-   For a user-facing claim, exercise the relevant user interaction when possible.
-   An internal test alone does not establish that a user can reach the state.
+   For user-facing claims, [verify the behavior](../verify-behavior/SKILL.md).
 5. Separate confirmed consequences, risks you checked and ruled out, and questions
    that remain unverified. Do not invent a caller or infer likelihood from a search.
 

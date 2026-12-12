@@ -1,6 +1,6 @@
 ---
 name: design-review
-description: Review a feature commit for software design quality. First research and document the project, then evaluate ownership, module depth, caller burden, lifecycle, naming, and simplification using product requirements and optional user constraints. Use for feature design reviews, architecture critiques, and refactoring recommendations backed by targeted checks.
+description: Review a change for design quality and correctness using its requirements, original plans and recorded deviations. Full mode requires project research, artifacts and checker validation. Explicit focused mode reviews a scoped change with the same principles and relevant checks.
 ---
 
 # Design Review
@@ -8,19 +8,35 @@ description: Review a feature commit for software design quality. First research
 Review the feature using the principles in John Ousterhout’s
 [*A Philosophy of Software Design*](https://web.stanford.edu/~ouster/cgi-bin/book.php), guided by the intent and context established in the conversation.
 **Design quality and simplification are the primary goal, backed by executed tests.** A good design satisfies every stated requirement safely, gives each responsibility one clear owner and trigger, removes work from callers, and states any remaining cost honestly. Passing tests is not enough if callers still coordinate rules, knowledge leaks across boundaries, or a shallow wrapper hides unresolved complexity; equally, an untested recommendation is incomplete.
-Run one thorough, self-challenging pass in this same agent (do not delegate review steps to subagents): inspect the full diff, related state, and names; set the candidate's shape aside to design cleanly from scratch; critique your own proposal adversarially; and test your claims against real code. Working code gets the same scrutiny as broken code.
+In either mode, use this same agent throughout and do not delegate review steps.
+Understand the existing code before judging the change. Inspect the supplied scope,
+related state and names, challenge your own conclusions, and test critical behavioral
+claims against real code. Working code gets the same scrutiny as broken code.
+
+`<skill>` means the folder containing this file. Use its bundled checker.
 
 ## Inputs and default review criteria
 
-- **Required:** a commit representing the feature. Resolve it to a full SHA and pin its base (the first parent by default; use an explicitly supplied base when appropriate). If the feature boundary is ambiguous, clarify it before reviewing.
+- **Required source and scope:** full mode needs a feature commit resolved to a full SHA and a pinned base. Use an explicitly supplied feature base, or the first parent by default. Focused mode can instead use a frozen checkout identified by its full HEAD, patch and new-file fingerprint. State which change is under review and inspect the cumulative feature diff, not only the latest fix. Clarify an ambiguous boundary before reviewing.
+- **Plans and decisions:** when supplied, read the original design plan, initial implementation plan, current implementation plan, and recorded deviations. Keep the originals distinct from later decisions. Include earlier review findings and their dispositions when they explain the current change. Treat proposed mechanisms, deviations and claimed fixes as things to check against the requirements, not as approval.
 - **Optional product brief:** what users should get, when it should happen, acceptance criteria, and exclusions. Read it as product intent, not a prescribed engineering solution. Decide ownership and implementation boundaries from that intent and the project research. If no brief is supplied, derive a provisional product description from the conversation and commit, label inferred requirements, and ask only about material ambiguities.
 - **Optional additional prompts:** priorities, constraints, questions, and requested tradeoffs. Record which came from the user rather than silently adding them to the default criteria.
 
-**Upstream compatibility is not a default criterion.** Do not penalize changes for touching upstream files, increasing fork diffs, or making future upstream merges harder unless the user explicitly asks to consider that cost. If requested, record it as a user-supplied constraint and weigh it alongside the other requirements. This does not make data migrations, API promises, or compatibility required by the product optional.
 
 Design quality carries more weight than localized implementation defects: prioritize ownership, module depth, eliminated coordination, and long-term clarity. Correctness and tests still constrain whether a recommendation can work; neither test counts nor a smaller diff substitute for a better design. Do not invent a numerical score unless requested.
 
-## Two stages, in order
+## Choose the review mode
+
+**Full is the default.** Follow the remaining workflow below, including project
+research, required artifacts, executed checks and the bundled checker.
+
+Use **focused** mode only when explicitly requested. Follow
+[the focused-review procedure](references/focused-review.md), using the same inputs
+and design principles, then stop. Label the report as focused. It does not satisfy a
+full-review requirement and is not an escape when a required full review is blocked.
+Optional prompts can ask for extra bug-finding attention within either mode.
+
+## Full review: two stages, in order
 
 Use this same agent throughout; do not delegate to subagents. Complete the project research and write its artifact before analyzing the feature implementation or proposing a redesign. The research is a prerequisite, not an appendix written after the review.
 
@@ -35,7 +51,7 @@ Use this same agent throughout; do not delegate to subagents. Complete the proje
    - `## Validation workflow`: actual supported build/test commands and the relevant fixtures or test infrastructure.
    - `## Constraints and unknowns`: repository rules, limits of the research, and unresolved questions. Separate facts from inference.
    Cite the base revision in this file; the checker validates these citations against the pinned base, not against potentially shifted candidate line numbers. Keep the research proportionate to the feature area; this is not a catalog of the whole repository. Do not insert feature findings or a preferred redesign into this artifact.
-4. Run the bundled checker before Stage 2: `python3 ~/.agents/skills/design-review/check-design-review.py --root <review-root> --commit <feature-SHA> --project-only` (add `--base <base-SHA>` when not using the first parent). It must exit 0. The checker rejects a missing, blocked, empty, or structurally incomplete research file; it cannot prove that you actually understood the project.
+4. Run the bundled checker before Stage 2: `python3 <skill>/check-design-review.py --root <review-root> --commit <feature-SHA> --project-only` (add `--base <base-SHA>` when not using the first parent). It must exit 0. The checker rejects a missing, blocked, empty, or structurally incomplete research file; it cannot prove that you actually understood the project.
 
 ### Stage 2: Review the feature
 
@@ -60,7 +76,7 @@ Read and apply the [design principles](references/design-principles.md).
   - `.design-review/design.md`: `## Precedents`, `## Alternatives` (genuinely competing `###` options covering every major structural decision—at least two populated options, and when three or more findings exist, competing options weighing at least two distinct `F#` findings—or `No structural redesign required.`), `## Design` (including `### Clean-slate responsibilities` and `### Design critique` whenever any finding or redesign exists), `## Design stress-test` (populated table whenever any finding or redesign exists, or `No structural redesign required.`), `## Refutations` (`### F1`/`### T1` records, or `No surviving claims.`), `## Remaining checks`.
   - `design-review.md`: `## Findings`, `## Recommended design`, `## Validation`, in that exact order.
 - **IDs, refutations, and citations:** tag findings/recommendations `[F1]`, `[F2]`, … and dismissed risks `[T1]`, `[T2]`, … consistently across all three files. Every logged or tagged ID must have a matching refutation record with these exact four subheadings: `#### Defining evidence`, `#### Attempted counterexample`, `#### Observed result`, `#### Verdict`. Use Markdown file links with `#L<start>` or `#L<start>-L<end>`.
-- **Automated gate (hard rule):** run the bundled checker, `python3 ~/.agents/skills/design-review/check-design-review.py --root <review-root> --commit <reviewed-commit>` (add `--base <base-SHA>` for a non-default base), and obtain exit code `0` before delivery. This includes the required project-understanding artifact. Never make the gate conditional on a checker file being present in the target project, and never bypass or weaken it.
+- **Automated gate (hard rule):** run the bundled checker, `python3 <skill>/check-design-review.py --root <review-root> --commit <reviewed-commit>` (add `--base <base-SHA>` for a non-default base), and obtain exit code `0` before delivery. This includes the required project-understanding artifact. Never make the gate conditional on a checker file being present in the target project, and never bypass or weaken it.
 
 ## Stage 2 process: one thorough pass
 
@@ -138,6 +154,6 @@ Before prototyping or testing, switch hats and **critique your own draft design 
    - **`## Findings`** — ordered by importance, grouped by root cause. Explain how responsibilities or rules are spread, what callers must know, a concrete future change that amplifies edits, and why the design cost matters **even when all behavioral tests pass**, backed by linked code and short snippets.
    - **`## Recommended design`** — one coherent design covering: before/after caller snippets and a diagram if it clarifies ownership; a rename table for reviewed and new names; where each responsibility now lives (and what triggers it), which caller obligations disappear, which few remain (or merely moved) and why, and the hardest transition that challenged the choice. State any retained costs honestly, list unrelated shared-code refactorings separated into follow-up proposals, and justify any shared-layer change against the strongest higher-level alternative. Keep raw alternatives and investigation logs in `.design-review/`.
    - **`## Validation`** — brief, strictly scoped summary of executed checks and material untested cases linking retained evidence in `.design-review/`, explicitly keeping **reproduced & fixed**, **non-regression**, and **source-established** claims separated without blanket coverage claims.
-3. Before finishing, remove or restore only your own experimental tracked edits and run `python3 ~/.agents/skills/design-review/check-design-review.py --root <review-root> --commit <reviewed-commit>` (add `--base <base-SHA>` for a non-default base). The review root must have a clean tracked tree at the reviewed commit. Never reset or overwrite user work to satisfy this condition: use an isolated checkout/worktree when the original tree is dirty or at a different commit. Keep full source exports and build outputs out of the user worktree; retain only the required review artifacts, small test/prototype patches, and logs there. Preserve pre-existing artifacts rather than overwriting another review. Resolve every reported error before delivering.
+3. Before finishing, remove or restore only your own experimental tracked edits and run `python3 <skill>/check-design-review.py --root <review-root> --commit <reviewed-commit>` (add `--base <base-SHA>` for a non-default base). The review root must have a clean tracked tree at the reviewed commit. Never reset or overwrite user work to satisfy this condition: use an isolated checkout/worktree when the original tree is dirty or at a different commit. Keep full source exports and build outputs out of the user worktree; retain only the required review artifacts, small test/prototype patches, and logs there. Preserve pre-existing artifacts rather than overwriting another review. Resolve every reported error before delivering.
 
-The checker and its regression tests are bundled beside this skill. To validate changes to the checker itself, run `python3 ~/.agents/skills/design-review/test_check_design_review.py`.
+The checker and its regression tests are bundled beside this skill. To validate changes to the checker itself, run `python3 <skill>/test_check_design_review.py`.

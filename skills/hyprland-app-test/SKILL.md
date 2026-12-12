@@ -6,6 +6,8 @@ compatibility: Linux x86_64, Hyprland 0.56.2, Python 3, C/C++ build tools, a GPU
 
 # Test desktop applications on Hyprland
 
+In the commands below, `<skill>` is the folder containing this file.
+
 Start the application in a private display, exercise it with real keyboard
 and mouse input, and check the result. Each run has its own compositor, HOME,
 profile and working directory. Use `scripts/app_test.py` inside this skill
@@ -129,9 +131,9 @@ only in launch arguments, not in text typed later.
 Replace the executable and arguments with those appropriate for the app:
 
 ```bash
-python3 -I -B ~/.agents/skills/hyprland-app-test/scripts/app_test.py doctor
-python3 -I -B ~/.agents/skills/hyprland-app-test/scripts/app_test.py up check-01 --command '["/absolute/path/to/app","{work}/notes.txt"]'
-python3 -I -B ~/.agents/skills/hyprland-app-test/scripts/app_test.py shot check-01 initial
+python3 -I -B <skill>/scripts/app_test.py doctor
+python3 -I -B <skill>/scripts/app_test.py up check-01 --command '["/absolute/path/to/app","{work}/notes.txt"]'
+python3 -I -B <skill>/scripts/app_test.py shot check-01 initial
 ```
 
 `up` prepares harness dependencies as needed and prints the private `runtime`,
@@ -140,14 +142,14 @@ Read the screenshot, locate the relevant control, and perform your test.
 For example, **after confirming an editable field has focus**:
 
 ```bash
-python3 -I -B ~/.agents/skills/hyprland-app-test/scripts/app_test.py type check-01 entered --text 'Keyboard check 123 !?'
+python3 -I -B <skill>/scripts/app_test.py type check-01 entered --text 'Keyboard check 123 !?'
 ```
 
 Inspect its returned screenshot to check the actual text. Continue using the
 application's own controls, then always stop your session:
 
 ```bash
-python3 -I -B ~/.agents/skills/hyprland-app-test/scripts/app_test.py down check-01
+python3 -I -B <skill>/scripts/app_test.py down check-01
 ```
 
 Use a new session name for every run. Names and evidence labels use lowercase

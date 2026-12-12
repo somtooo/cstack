@@ -31,6 +31,10 @@ class SkillLayoutTests(unittest.TestCase):
         with plan.open("a") as output:
             for name in checker.PLANNING_SKILLS:
                 output.write(f"\n[{name}](../{name}/SKILL.md)\n")
+        implementation = self.root / "skills/iterative-implementation/SKILL.md"
+        with implementation.open("a") as output:
+            for name in checker.IMPLEMENTATION_SKILLS:
+                output.write(f"\n[{name}](../{name}/SKILL.md)\n")
         playbooks = self.root / "skills/cstack/playbooks"
         playbooks.mkdir()
         (playbooks / "feature-delivery.md").write_text("# Feature delivery\n")
@@ -63,6 +67,11 @@ class SkillLayoutTests(unittest.TestCase):
             output.write("\n[Missing](missing.md)\n")
         self.assertTrue(any("broken local link" in error for error in self.errors()))
 
+    def test_global_checker_in_command_is_rejected(self):
+        with self.entry.open("a") as output:
+            output.write("\n```sh\npython3 ~/.agents/skills/design-review/check-design-review.py\n```\n")
+        self.assertTrue(any("bundled script" in error for error in self.errors()))
+
     def test_external_local_path_is_rejected(self):
         with self.entry.open("a") as output:
             output.write("\n[Outside](../../../outside.md)\n")
@@ -72,6 +81,16 @@ class SkillLayoutTests(unittest.TestCase):
         with self.entry.open("a") as output:
             output.write("\n```markdown\n[Example](missing-example.md)\n```\n")
         self.assertEqual(self.errors(), [])
+
+    def test_inline_code_examples_do_not_create_links(self):
+        with self.entry.open("a") as output:
+            output.write("\n`[Example](missing-inline.md)` and ``[Example](missing-wide.md) with `a tick` ``\n")
+        self.assertEqual(self.errors(), [])
+        with self.entry.open("a") as output:
+            output.write("\n`[Example](missing-inline.md)` and [Missing](missing-real.md)\n")
+        errors = self.errors()
+        self.assertTrue(any("missing-real.md" in error for error in errors))
+        self.assertFalse(any("missing-inline.md" in error for error in errors))
 
     def test_missing_declared_route(self):
         self.entry.write_text(self.entry.read_text().replace("[plan-feature](../plan-feature/SKILL.md)", ""))
@@ -101,6 +120,18 @@ class SkillLayoutTests(unittest.TestCase):
         references = self.root / "skills/design-review/references"
         references.mkdir()
         (references / "design-principles.md").write_text("[Missing](missing.md)\n")
+        self.assertTrue(any("broken local link" in error for error in self.errors()))
+
+    def test_unlinked_implementation_support(self):
+        skill = self.root / "skills/iterative-implementation/SKILL.md"
+        name = "principle-test-behavior-not-implementation"
+        skill.write_text(skill.read_text().replace(f"[{name}](../{name}/SKILL.md)", ""))
+        self.assertTrue(any(f"no linked path to supporting skill {name}" in error for error in self.errors()))
+
+    def test_broken_link_in_implementation_reference(self):
+        references = self.root / "skills/iterative-implementation/references"
+        references.mkdir()
+        (references / "implementation-record.md").write_text("[Missing](missing.md)\n")
         self.assertTrue(any("broken local link" in error for error in self.errors()))
 
     def test_only_requested_playbook(self):
