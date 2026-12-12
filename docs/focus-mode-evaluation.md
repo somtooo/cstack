@@ -102,3 +102,76 @@ Both plans need to explain how a dock knows it is expanded without reading itsel
 The tool records show both planners read Architect and both reviewers read the focused instructions and shared principles. All four ran SQLite experiments. Both planners rejected the stale preference design accepted in the first exercise. The new runs also show that reading an instruction doesn't guarantee following it: Neon repeated the save-success assumption despite the explicit caller check.
 
 We left the skills unchanged. The instructions already ask for production callers, failure handling and evidence for proposed fixes. The more useful next test would be a different feature with similar decisions, not another paragraph about Focus Mode. The first exercise used different permissions and an unspecified Opus effort, so the improvement in storage design can't be attributed to the wording change alone.
+
+## Did an independent challenge improve the designs?
+
+**Yes, in both cases.** The strongest evidence was a pair of layout errors we hadn't identified when grading the original plans. Each challenger found one. Both authors checked the objection and changed their designs, rather than just adding a warning.
+
+We used the two proposals above, not new attempts at the feature. Each fresh challenger received the brief, pre-feature source, one proposal, experiment excerpts and the prototype below. Neither saw the previous review, grading notes or other proposal. We resumed the original architect sessions with the critique and asked them to use the investigation and decision steps from `taking-feedback`. Each returned a revised proposal and a separate account of its decisions. We verified the session IDs, unchanged originals, source and skill files, and inspected the tool calls.
+
+| Original author | Fresh challenger | Challenge | Revision |
+| --- | --- | ---: | ---: |
+| Neon High | Opus High | 8m 01s | 4m 40s |
+| Opus High | Neon High | 9m 26s | 5m 47s |
+
+### Neon's proposal after Opus challenged it
+
+Neon originally checked its resize formula with one empty editor column. `render_dock` divides the stored flex weight by the number of full-height columns (`workspace.rs:9158`). That count can exceed one even when every pane is empty (`pane_group.rs:951–963`). With two columns, a 400 px target in a 1,200 px window gave 240 px in the model.
+
+Neon corrected both directions of the calculation: converting a dragged width into a weight and recovering the starting width for keyboard resizing. We independently checked 16 combinations of target width and column count. All round-tripped in the model. Neither the model nor this exercise tested minimum widths in the running layout engine.
+
+Neon also removed the test-only delayed-ID path and passed the already borrowed dock into the expansion check. It accepted all five objections, but one addition checks for a hypothetical second agent panel to keep a test scenario consistent. The proposal didn't establish a production need for that branch. Neither Opus's challenge nor Neon's revision settled write ordering and failure handling.
+
+### Opus's proposal after Neon challenged it
+
+Neon showed that two layout settings nest the editor inside another flexible container (`workspace.rs:10417–10550`). Shrinking the editor alone leaves that container taking space. Opus reproduced a 400 px gap in its arithmetic model. Rather than patching the wrappers or building another row, it proposed using the existing `Full` layout during expansion only. That removes the gap in the model. Opus documented a remaining tradeoff: a flexible opposite dock can change width when expansion starts.
+
+Opus also moved resize guards to the shared side-dock operations, covered the reset actions and used the borrowed dock during render. It replaced cancellation with synchronous submission to the database queue (`thread_safe_connection.rs:169–190`). It declined a separate completion tracker because the normal quit path waits for later work on that queue. That's a defensible simplification for ordering, not proof that an earlier write succeeded. The proposal still recommends leaving keyboard input in a zero-width editor. It now correctly describes this as its choice, not a requirement.
+
+### Recommendation
+
+Use one independent challenge for an expensive or hard-to-reverse design decision, not as a universal approval step. Both challenges improved the plans without changing native panel movement or abandoning the separate storage domain. Neither produced a design ready to ship. The value came from concrete counterexamples, not the number of objections. We did not plant a false objection, so the experiment doesn't establish how reliably authors reject bad advice.
+
+Both challengers opened the proposal before investigating the code despite the requested order. To test independent research first, withhold the proposal until the challenger has examined the source. This experiment also didn't compare the challenge with giving the original author the same extra time alone. It supports trying the technique, not a claim that it beats every alternative.
+
+### Prototype used in the experiment
+
+This is the frozen text supplied as `challenge-design/SKILL.md` beside the other skills in the disposable projects. It isn't part of the installed planning workflow.
+
+```markdown
+---
+name: challenge-design
+description: Independently challenge an architectural proposal before implementation. Find where its decisions could fail and check whether the evidence supports them.
+disable-model-invocation: true
+---
+
+# Challenge a design
+
+Read the requirements first. Use [how](../how/SKILL.md) to understand the existing
+system before reading the proposal. Then treat the proposal's decisions as claims
+to investigate, not instructions to follow.
+
+## What would have to be true?
+
+Identify the assumptions behind the important decisions. Start with the ones that
+would be most expensive to discover were wrong after implementation. Use the
+[design principles](../design-review/references/design-principles.md) to help
+spot responsibilities the proposal leaves to someone else.
+
+## Try to disprove them
+
+Find realistic circumstances in which the design could fail. Follow them through
+existing callers and the proposed interfaces. Check whether the author's evidence
+actually settles the question. Run a small experiment where it would help.
+Consider whether a rejected alternative avoided the problem at a lower cost.
+
+## Report what you found
+
+For each consequential objection, name the decision, show the counterexample and
+explain why it matters to the requirements. Cite the source or experiment. Say
+what would resolve the objection. Distinguish a demonstrated problem from a risk
+that still needs checking.
+
+If a decision survives a serious challenge, say so. Don't invent objections or
+rewrite the proposal.
+```
