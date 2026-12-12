@@ -161,13 +161,42 @@ class RepairGateTests(unittest.TestCase):
         self.save()
         return record
 
-    def test_complete_evidence_and_final_gate(self):
+    def run_final_gate(self):
         record = self.attach_decision()
         gate.check_manifest(self.manifest_path)
         result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "repair_gate.py"),
                                  "gate", str(self.manifest_path), "--decision", str(record)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("REPAIR GATE PASSED", result.stdout)
+
+    def test_complete_evidence_and_final_gate(self):
+        self.run_final_gate()
+
+    def test_mixed_review_requires_comparison_and_current_check_without_fake_failure(self):
+        comparison = self.evidence / "comparison.md"
+        comparison.write_text("Before: repeated setup. After: shared setup, same assertions.")
+        with Path(self.files["classes"]).open("a") as out:
+            out.write("## setup\n- rule: shared setup\n- seen: r1 M2\n- sites:\n  - check.py | setup | fixed\n")
+        with Path(self.files["triage"]).open("a") as out:
+            out.write("## M2: setup\n- verdict: REAL\n- kind: maintenance\n- impact: duplicated setup\n"
+                      "- source: check.py\n- rule: reuse shared setup\n- class: setup\n"
+                      "- fix: extract setup\n- verification: compare scenarios\n")
+        repair = {"id": "M2", "kind": "maintenance", "rule": "reuse setup", "change": "extract setup",
+                  "preserve": "same scenarios", "comparison": gate.artifact(comparison),
+                  "check": str(self.evidence / "suite.json")}
+        self.manifest["repairs"].append(repair)
+        self.blocked("every repair/preservation")
+        self.manifest["review"]["covered"].append("M2/comparison")
+        self.run_final_gate()
+        repair["kind"] = "structural"
+        self.blocked("kind must match")
+        repair["kind"] = "maintenance"
+        comparison.write_text("Changed after review")
+        self.blocked("evidence changed")
+
+    def test_behavior_cannot_use_a_structural_record(self):
+        self.manifest["repairs"][0]["kind"] = "structural"
+        self.blocked("kind must match")
 
     def test_deferred_or_retrospective_decision_cannot_authorize_repair(self):
         for deferred, retrospective, message in ((True, True, "deferred decision"),

@@ -222,16 +222,34 @@ def check_manifest(path):
     errors += audit_errors
     if errors:
         raise ValueError("\n".join(errors))
-    real = {f["id"] for f in findings + pre_findings
-            if triage.field(f, "verdict").upper() == "REAL"}
+    real = {}
+    for finding in findings + pre_findings:
+        if triage.field(finding, "verdict").upper() == "REAL":
+            identifier = finding["id"]
+            if real.setdefault(identifier, triage.kind(finding)) != triage.kind(finding):
+                raise ValueError(f"{identifier}: conflicting finding kinds")
     repairs = m["repairs"]
     if len({r["id"] for r in repairs}) != len(repairs):
         raise ValueError("duplicate repair ids")
-    if not real <= {r["id"] for r in repairs}:
+    if not real.keys() <= {r["id"] for r in repairs}:
         raise ValueError("every REAL finding needs a repair/preservation record")
     if not repairs:
         raise ValueError("a repair gate needs at least one repair record")
+    obligations = set()
     for repair in repairs:
+        identifier = repair["id"]
+        kind = repair.get("kind", "behavior")
+        if kind not in triage.KINDS or kind != real.get(identifier, "behavior"):
+            raise ValueError(f"{identifier}: repair kind must match triage")
+        if kind != "behavior":
+            if any(key in repair for key in ("tests", "exception", "before", "baseline")):
+                raise ValueError("record behavioral repairs separately from nonbehavioral findings")
+            for key in ("rule", "change", "preserve"):
+                nonempty(repair[key], key)
+            verify_artifact(repair["comparison"])
+            receipt(repair["check"], current)
+            obligations.add(f"{identifier}/comparison")
+            continue
         for key in ("rule", "entry", "consumers", "endings", "negative", "oracle"):
             nonempty(repair[key], key)
         if "exception" in repair:
@@ -268,7 +286,7 @@ def check_manifest(path):
         import decision
         verify_artifact(review["decision"])
         decision.check(load(review["decision"]["path"]), current["root"], delivery=True)
-    obligations = {r["id"] + "/" + t["id"] for r in repairs for t in r.get("tests", [])}
+    obligations.update(r["id"] + "/" + t["id"] for r in repairs for t in r.get("tests", []))
     obligations |= {r["id"] + "/exception" for r in repairs if "exception" in r}
     if set(review["covered"]) != obligations:
         raise ValueError("fresh review must address every repair/preservation obligation or exception")

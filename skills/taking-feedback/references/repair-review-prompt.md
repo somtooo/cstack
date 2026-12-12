@@ -22,15 +22,15 @@ actual delivered prompt. Use only an authorized reviewer and model.
 >
 > Inspect the repair diff as new code, not only whether the reported symptoms
 > disappeared. Follow changed operations to lower-level helpers and unchanged
-> consumers. Identify assumptions about trimming, splitting, boundaries,
-> identity, cleanup, no-result outcomes, invalidation and failure ordering.
+> consumers. What rule should govern all the supported cases? Find a different
+> caller, input or ordering that could bypass the repair. Check where the rule
+> must stop, including what a changed guard used to protect.
 >
 > For each repair promise, separately attack the behavior that must remain
 > unchanged. Choose counterexamples at the representation/state boundaries
-> affected by the implementation. If data is split or joined, test the same
-> logical content with different storage cuts and semantic boundaries,
-> including meaningful empty content. Do not assume passing existing tests
-> proves preservation.
+> affected by the implementation. For structural and maintenance findings, inspect the before/after
+> comparison and verify that the affected behavior is preserved. Do not demand a
+> runtime failure for a design problem.
 >
 > Inspect test preconditions and independence of expected results. Confirm
 > named tests are collected. Inspect claimed assertion failures rather than

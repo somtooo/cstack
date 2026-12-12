@@ -1,6 +1,27 @@
 # Revision-bound repair gate
 
-## What stays compatible
+## Choose evidence that fits the claim
+
+Use `triage.py init` on the whole review and check the extracted findings by hand.
+If there are no IDs, write the blocks yourself. Use one class for examples of the
+same underlying problem. A class describes the rule, not a single example.
+
+- **Behavior** (default): a supported result or side effect is wrong. Keep the
+  failing baseline, then check both the repair and what must still work. Confirm
+  the intended assertion fails when you deliberately break the corrected behavior.
+- **Structural**: the result is right but callers have to coordinate work that
+  belongs together. Show who made the decision before and after, including callers
+  that no longer need to make it. Run the relevant behavior checks.
+- **Maintenance**: show the concrete cost and how you removed it. For repeated test
+  setup, compare the scenarios and assertions, not just the number of tests.
+
+Separate any behavior change into its own finding. For mechanical cleanup alone,
+record the comparison and checks in triage and self-review. Don't claim a full
+repair review or require one solely for cleanup. For substantive changes, including
+structural redesign, use the complete procedure below. A mixed report can contain
+all three kinds. Keep completed records when moving to a new revision.
+
+## Tools and requirements
 
 The four existing entry points and Markdown formats remain available. Continue
 running their checks; the gate adds evidence requirements rather than replacing
@@ -39,10 +60,14 @@ Check the generated triage IDs against the whole review. Its header has `round: 
 and one `tests: actual agreed suite command` line per suite. Each finding uses
 `## B1: title`, followed by `- field: answer` lines:
 
-- Every verdict needs `verdict`, `user sees`, `reproduced`, `rule`, and `class`.
+- Every finding needs `verdict`, `rule` and `class`. For `kind: behavior` (also
+  the default in older records), include `user sees` and `reproduced`.
+- For `kind: structural` or `kind: maintenance`, replace the runtime fields with
+  `impact` and `source` (defining links). For `REAL` add `fix` and `verification`
+  describing the comparison and executed check. Keep the class history below.
 - Verdicts are `REAL`, `NOT-A-BUG`, `NOT-REPRODUCED`, `WONT-FIX`, or `DUPLICATE`.
 - A non-REAL verdict also needs `reason`; do not turn uncertainty into a rejection.
-- A REAL verdict also needs `reachable`, `today`, `fix`, `test`, and `mutation` IDs.
+- A REAL behavioral verdict also needs `reachable`, `today`, `fix`, `test`, and `mutation` IDs.
   For genuinely unavailable execution, use
   `test: none (glue|comment|build|platform): concrete manual check` instead; the
   strict manifest below additionally requires owner acceptance and review.
@@ -211,6 +236,23 @@ receipts and review snapshots must equal it, including uncommitted edits.
     "findings": ["NONE"]
   },
   "suites": ["/evidence/full-suite.json"]
+}
+```
+
+For a `REAL` structural or maintenance finding in a substantive review, use this
+record instead of a behavioral entry in `repairs`. Match `kind` to triage, include
+`S1/comparison` in `review.covered`, and point `check` to a passing `run` receipt
+on the current source. A relevant suite receipt can serve both purposes. With no
+behavioral findings, provide an empty mutations log rather than inventing a mutation.
+
+```json
+{
+  "id": "S1", "kind": "structural",
+  "rule": "One operation validates the order before submission.",
+  "change": "Callers now submit the order without repeating validation.",
+  "preserve": "Invalid orders still fail before payment.",
+  "comparison": {"path": "/evidence/ownership.md", "sha256": "<hash>"},
+  "check": "/evidence/orders.json"
 }
 ```
 

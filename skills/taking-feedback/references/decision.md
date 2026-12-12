@@ -26,7 +26,10 @@ other tools' opaque source hashes.
 - **goal:** The user-visible outcome, not the mechanism you want to build.
 - **leave_alone:** Existing behavior and excluded areas this change must not own.
 - **problem:** The real user action, promised result, observed result and exact
-  requirement. For a new feature, describe the current missing capability.
+  requirement. For a new feature, describe the current missing capability. For structural or
+  maintenance work, use `user_action` for the affected caller or maintenance task,
+  `expected` for the rule, and `observed` for the source evidence. Use `user-request`
+  for requested cleanup. Never invent an application failure.
 - **cause:** `user-request`, `feature-regression`, `required-prerequisite`,
   `unrelated` or `unverified`. The last two permit only `defer`, not source edits.
 - **evidence:** Absolute `{path, sha256}` descriptors for retained source-trace or
@@ -44,7 +47,8 @@ other tools' opaque source hashes.
   `reuse` may have no edits and an empty list; `defer` must have no edits and cannot
   authorize a delivery gate.
 - **preserve:** Observable behavior at risk from this repair. Tests themselves
-  are not promises; say what users need them to establish.
+  are not promises; say what users need them to establish. Include a supported case that could bypass
+  the proposed repair in `validation` and a neighboring case in `preserve`.
 - **complexity:** New and removed state, hooks, guards, interface changes and
   caller obligations. Use empty lists honestly. Explain each addition's necessity.
 - **tests:** Existing named tests to reuse; additions and removals each name their
