@@ -134,9 +134,47 @@ Use one independent challenge for an expensive or hard-to-reverse design decisio
 
 Both challengers opened the proposal before investigating the code despite the requested order. To test independent research first, withhold the proposal until the challenger has examined the source. This experiment also didn't compare the challenge with giving the original author the same extra time alone. It supports trying the technique, not a claim that it beats every alternative.
 
+## Would either revised design improve the completed feature?
+
+**Keep the implementation.** I compared the revised proposals with Endo's `fc259e7254bfef990792b7e6079d5bca4673a591` on `feature/agent-focus-mode-ready`. Its parent is the same `da82b47f` the architects saw. The original implementation checkout contains earlier work, not this delivery. Code locations below refer to the delivery commit. This is a comparison of decisions, not a new full review or a head-to-head test of running implementations.
+
+### Which panel should expand?
+
+All three derive expansion from live state. Neon proposed two ways to ask the question, one for the workspace and one for a dock being rendered. To keep them in agreement if both docks contained agents, the right dock would check whether the left already had one. Opus instead proposed a predicate for one dock and a search for the first match.
+
+Endo's `find_expanded_agent` takes the dock the caller already has, if any, and returns a single panel ID and dock position (`crates/workspace/src/agent_focus_mode.rs:370–412`). Neither the caller nor a second predicate has to decide who wins. The production loader checks for an existing panel before loading **and after the asynchronous load** (`crates/zed/src/zed.rs:823–867`). I found no supported two-agent setup. Don't add a tie-break rule or test for it. By contrast, an ordinary inactive panel can share the dock with the agent. Protecting just the expanded panel from window resizing matters because its neighbor must still fit when selected.
+
+### Where does typing go?
+
+Opus keeps the editor mounted at zero width and leaves it in keyboard navigation. Neon removes it and relies mostly on focus recovery. That helps when a focused editor disappears, but not when a command later tries to return to an editor that's already gone.
+
+Endo instead makes the workspace itself return a visible focus target (`workspace.rs:10211–10215`, `agent_focus_mode.rs:207–247`). The earlier private-display check shows why: with the agent expanded, pressing Ctrl+Shift+E twice left typing in the project tree. After the repair the same keys returned typing to the composer without a click. A separate claim about toggling the agent itself did **not** reproduce. Keep the distinction; don't add another focus override on the strength of a synthetic panel failure.
+
+### What happens to the other dock?
+
+Neon and Endo use a separate row. Opus reuses the existing `Full` layout and transfers the editor's share to the agent. That is appealing, but Opus accepts a width jump with two flexible docks in nested layouts, and keeps the invisible editor. No running comparison showed a better result.
+
+Endo already avoids Neon's extra formulas. It excludes the expanded agent's ordinary width from the inputs to both existing sizing calculations (`workspace.rs:2853–2952`). At 1,200 pixels with two empty columns and a flexible opposite panel of weight one, the other panel gets 400 pixels. The existing test checks that width and then drags the boundary to 800 pixels (`agent_focus_mode.rs:2050–2138`). This is stronger evidence than either proposal's arithmetic alone.
+
+Opus would also block an explicit reset. Endo keeps the native reset command: expansion must not save its temporary width, but a user can still ask to restore defaults. The original evaluation brief didn't specify this distinction. The implementation had a later product decision the planners didn't have.
+
+### What survives reopening and upgrades?
+
+Both proposals give the preference a separate database table. Opus also queues writes immediately, which Endo does too. Endo waits for already submitted writes during workspace flush (`workspace.rs:7972`), reports save failures, and refuses to overwrite a preference it couldn't read. Neon's proposed asynchronous setter doesn't establish ordering. Opus relies on another workspace write to finish the queue. A queue barrier establishes completion, not success.
+
+A new table prevents future migration-number collisions. It does **not** open a database whose history already disagrees with the application. I loaded the three historical SQL fixtures in order into an in-memory SQLite database. The early fork used workspace step 42 for Focus Mode. The later fork used 42 for `path_style` and 45 for Focus Mode. The upstream fixture had no Focus Mode step. Endo recognizes the old trailing migration, stages the values, runs the normal migrations, then imports the surviving preferences inside a savepoint (`agent_focus_mode.rs:108–196`). Neither proposal describes this transition. The architects had pre-feature source, not those histories; this is a missing input as well as a design gap.
+
+### What would I improve?
+
+**Explain a failed save in terms of the next launch.** The toggle takes effect immediately. On write failure the button still reflects the current session, but the notification only says the save failed and gives a technical error (`agent_focus_mode.rs:305–326, 1112–1161`). I'd keep the behavior and say: “Focus Mode changed for this session, but the change couldn't be saved. Reopening this workspace may restore your previous setting.” Keep diagnostic details in the log. This needs no new retry system.
+
+**If changing layout again, try Neon's direct use of the dock element.** Endo asks `render_dock` to apply ordinary sizing, reads the minimum again for a parent column, then overrides the child's sizing (`agent_focus_mode.rs:249–291`, `workspace.rs:9222–9264`). Try letting the dock itself fill the row while retaining its minimum. Keep the change only if it simplifies the code and the existing resize, split, minimum-width and focus checks still pass. The parent currently constrains the outer flex item; deleting it without checking geometry isn't a demonstrated improvement. I wouldn't reopen the feature for this alone.
+
+The historical handoff records 57 targeted checks after test cleanup, not a passing full workspace suite. The real keyboard observations came from the earlier private-display sessions. I did not rebuild Endo, launch the app or run either proposed layout. Loading fixtures verified the historical inputs, not the Rust migration procedure.
+
 ### Prototype used in the experiment
 
-This is the frozen text supplied as `challenge-design/SKILL.md` beside the other skills in the disposable projects. It isn't part of the installed planning workflow.
+This is the frozen text supplied as `challenge-design/SKILL.md` in the disposable projects. The [current skill](../skills/challenge-design/SKILL.md) also asks who needs each exception. The [planner](../skills/plan-feature/SKILL.md) now withholds the proposal until the challenger has traced the existing behavior. Those changes were not part of this experiment.
 
 ```markdown
 ---
