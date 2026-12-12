@@ -15,7 +15,7 @@ ENTRY_SKILLS = (
 )
 PLANNING_SKILLS = (
     "how", "why", "teach", "architect", "technical-writing", "unslop", "blast-radius",
-    "explain-site", "principle-attack-the-premise",
+    "explain-site", "challenge-design", "principle-attack-the-premise",
     "principle-redesign-from-first-principles", "principle-foundational-thinking",
     "principle-model-the-domain", "principle-minimize-reader-load",
     "principle-subtract-before-you-add", "principle-exhaust-the-design-space",

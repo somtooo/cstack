@@ -189,6 +189,9 @@ def reserve_review(directory, cycle, mode, reason, limit=None, reassessment=None
         limit = prior_limit if limit is None else limit
     require(limit is None or len(history) < limit, "user review limit reached")
     cycle = cycle.strip()
+    if mode == "challenge":
+        require(not any(row["mode"] == "challenge" for row in previous),
+                "this feature already used its design challenge")
     number = 1 + sum(row["cycle"] == cycle for row in previous)
     require(number <= 4, "no fifth review; ask the user how to proceed")
     record = {"cycle": cycle, "round": number, "mode": mode, "reason": reason}
@@ -347,7 +350,7 @@ def main():
     reserve = commands.add_parser("reserve", help="record one authorized review before launch")
     reserve.add_argument("--history", type=Path, required=True)
     reserve.add_argument("--cycle", required=True)
-    reserve.add_argument("--mode", choices=("focused", "repair", "full"), required=True)
+    reserve.add_argument("--mode", choices=("challenge", "focused", "repair", "full"), required=True)
     reserve.add_argument("--reason", required=True)
     reserve.add_argument("--limit", type=int, help="total authorized launches for this feature")
     reserve.add_argument("--reassessment")

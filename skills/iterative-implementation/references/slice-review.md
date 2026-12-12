@@ -2,8 +2,17 @@
 
 The lead agent decides whether to spend a review, records the launch and starts the
 reviewer. Other agents return findings; they never start another review. Check
-`agy --help` and `agy models` first. Respect any tighter user limits. A failed
+model availability before reserving a launch. Respect any tighter user limits. A failed
 attempt does not authorize a retry. Do not pay just to approve mechanical cleanup.
+
+## Before implementation
+
+For an optional design challenge, use the reservation command below with
+`--cycle proposal --mode challenge` before sending the first message. Use the
+budget for the whole feature. Keep the same history directory for implementation.
+Only one challenge is allowed. It needs no code or `ready` check and cannot count
+as a review of the implementation. Follow the planning instructions for the
+brief and model, not the code review instructions below.
 
 ## Before spending a round
 
@@ -51,7 +60,7 @@ such as bug finding. Ask the reviewer to read the existing code before judging i
   candidate commit and the explicit original base. Keep that checkout and its
   reports available for final acceptance. Never substitute the last slice's parent.
 
-Use `agy --model gemini-4-neon-high --effort high --mode plan --sandbox`. Monitor
+Check `agy --help` and `agy models`. Use `agy --model gemini-4-neon-high --effort high --mode plan --sandbox`. Monitor
 progress without giving the reviewer a default deadline. Keep the prompt, trace,
 session, report and execution record. An empty answer is incomplete even after exit
 zero. Confirm the process stopped before changing source or starting another job.

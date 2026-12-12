@@ -126,7 +126,8 @@ explaining why the relevant contract is unchanged or the claim is narrower.
 Do not relabel an old run as a test of changed code.
 
 `init` sets `review_history` to a `reviews` directory beside the plan. Use a separate
-plan directory for each feature. Keep `review_history` across revisions and use its
+plan directory for each feature. If planning already used a review, set `review_history`
+to that same directory before the first slice. Keep it across revisions and use its
 absolute path for `reserve --history`. For an older plan without this field, set it
 to the existing launch directory before self-review. Record the ongoing `review_cycle`
 before launching and reuse it after interruptions. The directory contents stay outside

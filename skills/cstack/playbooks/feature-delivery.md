@@ -15,7 +15,8 @@ implementation they requested. Don't start work that depends on an unresolved as
 
 Use [iterative implementation](../../iterative-implementation/SKILL.md) once for the
 requested scope. Give it the design, checkout, feature base and any limits on work,
-reviewers or spending. It takes the slices through local commits, verification,
+reviewers or spending. Pass along the review history if you used a design challenge.
+It takes the slices through local commits, verification,
 feedback and the final independent review. Resume that work if interrupted rather
 than starting a new plan or buying another review.
 

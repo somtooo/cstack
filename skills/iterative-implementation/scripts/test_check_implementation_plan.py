@@ -85,6 +85,18 @@ class PlanGateTests(unittest.TestCase):
         with self.rejected("no fifth"):
             gate.reserve_review(directory, "orders", "focused", "Review one more time")
 
+    def test_challenge_uses_one_launch_but_cannot_accept_code(self):
+        directory = self.proof.parent / "reviews"
+        challenge = gate.reserve_review(directory, "proposal", "challenge", "Check ownership", limit=2)
+        with self.rejected("already used"):
+            gate.reserve_review(directory, "renamed", "challenge", "Try again")
+        self.record_review()
+        self.manifest["review"].update(mode="challenge", launch=challenge)
+        with self.rejected("review mode"):
+            self.check("accepted")
+        with self.rejected("user review limit"):
+            gate.reserve_review(directory, "integration", "full", "Final review")
+
     def test_resume_keeps_total_budget_across_cycles(self):
         directory = self.proof.parent / "reviews"
         gate.reserve_review(directory, "orders", "focused", "Check order entry", limit=2)

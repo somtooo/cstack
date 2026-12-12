@@ -33,7 +33,22 @@ Use [architect](../architect/SKILL.md) to develop two genuinely different design
 and recommend one. For consequential assumptions about effects elsewhere in the
 system, use [blast-radius](../blast-radius/SKILL.md).
 
-## 4. Write the proposal
+## 4. Challenge costly decisions
+
+If a wrong assumption would force a redesign or put user data at risk, the lead
+agent may spend one authorized review on [challenge-design](../challenge-design/SKILL.md).
+Skip it for routine work. [Record the launch](../iterative-implementation/references/slice-review.md)
+against the feature budget. Use a fresh session, preferably a different model.
+
+Give the challenger the original request, constraints and source revision first.
+Ask them to trace the existing behavior before you send the draft and experiment
+results. Don't send your preferred verdict or other reviews.
+
+Back in the original session, use [taking-feedback](../taking-feedback/SKILL.md)
+to investigate objections, not to start repairs. Revise the draft where warranted
+and explain which decisions changed or held up. You decide; no approval round.
+
+## 5. Write the proposal
 
 Follow [the document guide](references/planning.md) and
 [technical-writing](../technical-writing/SKILL.md). Every proposal must be readable

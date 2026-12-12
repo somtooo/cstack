@@ -40,6 +40,7 @@ skill for platform and tool requirements.
 | [how](skills/how/SKILL.md) | Understand and explain the relevant codebase |
 | [why](skills/why/SKILL.md) | Find the recorded reasons behind an existing design |
 | [architect](skills/architect/SKILL.md) | Compare two designs and recommend one |
+| [challenge-design](skills/challenge-design/SKILL.md) | Try to disprove costly assumptions before implementation |
 | [teach](skills/teach/SKILL.md) | Explain the code and design choices when working with the user |
 | [explain-site](skills/explain-site/SKILL.md) | Present the proposed design as an HTML page for human review |
 | [blast-radius](skills/blast-radius/SKILL.md) | Investigate effects beyond the immediate change |
@@ -77,6 +78,7 @@ skills/
   how/                       # Codebase investigation
   why/                       # Historical design rationale
   architect/                 # Two designs and a recommendation
+  challenge-design/          # Independent check of a proposal
   teach/                     # Explanation for the user
   explain-site/              # Self-contained HTML explanations and design proposals
   blast-radius/              # Consequences beyond the immediate change
