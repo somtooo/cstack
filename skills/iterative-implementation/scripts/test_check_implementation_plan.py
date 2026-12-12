@@ -188,6 +188,20 @@ class PlanGateTests(unittest.TestCase):
         self.manifest["items"][0]["owner_slice"] = "C"
         self.check(stage="inventory")
 
+    def test_reuse_can_replace_a_planned_mechanism(self):
+        original = self.design.read_bytes()
+        item = self.manifest['items'][0]
+        item.update(status='removed', summary='The existing operation already handles the requested input.',
+                    departure=dict(reason='The proposed second operation duplicates the existing one.',
+                                   alternatives='Pass the new input to the existing operation instead.',
+                                   caller_burden='Callers keep the same public interface.',
+                                   maintenance='One implementation owns the rule for all inputs.',
+                                   validation='Checked the new and existing inputs through the public interface.',
+                                   authority='The product requires the result, not a second operation.'))
+        self.seal()
+        self.check()
+        self.assertEqual(self.design.read_bytes(), original)
+
     def test_departure_needs_actual_reason_and_costs(self):
         item = self.manifest["items"][0]
         item["status"] = "revised"

@@ -27,6 +27,8 @@ A test should catch a wrong result and keep passing when the implementation chan
 without changing that result. Take the expected result from the requirement, not
 from the code under test.
 
-Strengthen useful existing tests before adding more. Keep cases with meaningfully
+An experiment can settle a question without becoming a permanent test. Keep it
+only if a future regression would break a meaningful promise. Strengthen useful
+existing tests before adding more. Keep cases with meaningfully
 different starting conditions when consolidating them, so reducing duplication
 does not remove coverage that matters.

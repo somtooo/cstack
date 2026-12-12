@@ -8,7 +8,7 @@ import sys
 from urllib.parse import unquote, urlparse
 
 
-PLAYBOOKS = {"evaluate-skills.md", "feature-delivery.md"}
+PLAYBOOKS = {"investigation.md", "bug-fix.md", "feature-delivery.md", "refactoring.md", "evaluation.md"}
 ENTRY_SKILLS = (
     "cstack", "plan-feature", "iterative-implementation", "taking-feedback",
     "design-review", "hyprland-app-test", "split-to-prs", "diff-review-site",
@@ -19,7 +19,7 @@ PLANNING_SKILLS = (
     "principle-redesign-from-first-principles", "principle-foundational-thinking",
     "principle-model-the-domain", "principle-minimize-reader-load",
     "principle-subtract-before-you-add", "principle-exhaust-the-design-space",
-    "principle-experience-first",
+    "principle-experience-first", "principle-reuse-before-you-build",
 )
 IMPLEMENTATION_SKILLS = (
     "verify-behavior", "principle-sequence-verifiable-units",
@@ -96,6 +96,8 @@ def check(root):
         try:
             values = metadata(entry.read_text())
             name = values.get("name", "")
+            if name == 'cstack' and values.get('disable-model-invocation') == 'true':
+                errors.append('cstack: allow agents to discover the entry skill by name')
             if not NAME.fullmatch(name) or len(name) > 64 or name != entry.parent.name:
                 errors.append(f"{entry.relative_to(root)}: name must match its package directory")
             if not 1 <= len(values.get("description", "")) <= 1024:
@@ -112,6 +114,7 @@ def check(root):
         errors.append(f"cstack: unexpected playbook {name}")
     documents = [root / "README.md", *entries]
     documents += sorted(playbooks.glob("*.md"))
+    documents += sorted((skills / "cstack").glob("philosophy.md"))
     documents += sorted((skills / "taking-feedback/references").glob("*.md"))
     documents += sorted((skills / "plan-feature/references").glob("*.md"))
     documents += sorted((skills / "design-review/references").glob("*.md"))
@@ -136,6 +139,7 @@ def check(root):
     entry = skills / "cstack/SKILL.md"
     if entry.is_file():
         targets = links.get(entry, set())
+
         for name in sorted(PLAYBOOKS & present):
             if (playbooks / name).resolve() not in targets:
                 errors.append(f"cstack: no link to playbook {name}")

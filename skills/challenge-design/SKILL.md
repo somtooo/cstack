@@ -17,7 +17,13 @@ would be most expensive to discover were wrong after implementation. Use the
 [design principles](../design-review/references/design-principles.md) to help
 spot responsibilities the proposal leaves to someone else.
 
-## Try to disprove them
+## Is the new work necessary?
+
+For each substantial new operation, [find the closest existing one](../principle-reuse-before-you-build/SKILL.md).
+Check the claimed limitation yourself. Could a different caller, input or timing
+let the existing operation do the work? Show why that would or wouldn't be simpler.
+
+## Try to disprove the remaining assumptions
 
 Try removing each proposed exception. Can you show a supported action or contract
 that would break? Check the author's citations against the actual preconditions.

@@ -9,15 +9,16 @@ proposal or improve an existing draft.
 
 Stop if the user asked only for a plan. When designing with them, present the
 proposal and wait for their review. Once the design is settled, continue with the
-implementation they requested. Don't start work that depends on an unresolved assumption.
+implementation they requested. Resolve decisions that block safe progress first.
+Use an early slice to test assumptions that only implementation can settle.
 
 ## 2. Implement the feature
 
 Use [iterative implementation](../../iterative-implementation/SKILL.md) once for the
-requested scope. Give it the design, checkout, feature base and any limits on work,
+requested scope. Give it the original requirements, design, checkout, feature base and limits on work,
 reviewers or spending. Pass along the review history if you used a design challenge.
-It takes the slices through local commits, verification,
-feedback and the final independent review. Resume that work if interrupted rather
+Let implementation improve the design. Verify and commit each slice, resolve
+feedback and review the complete change independently. Resume that work if interrupted rather
 than starting a new plan or buying another review.
 
 ## 3. Hand over the change

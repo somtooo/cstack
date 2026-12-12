@@ -1,34 +1,32 @@
 ---
 name: cstack
-description: Deliver a feature from a brief or plan, or evaluate coding skills using a past engineering task. Use for cstack or c-stack.
-disable-model-invocation: true
+description: Use when the user asks for Cstack or C-stack. Choose a playbook to investigate a question, fix a bug, deliver a feature, refactor code or evaluate agents.
 ---
 
 # Cstack
 
-Choose the playbook that matches the request:
+Start with [how we build software](philosophy.md). Understand what the user needs
+and what the system already provides. Let the evidence change your design.
 
-- [Deliver a feature](playbooks/feature-delivery.md). Stop at the plan if that's
-  all the user wants. Otherwise, commit verified slices locally and prepare the
-  change for review. Push or open PRs only when authorized.
-- [Evaluate a skill](playbooks/evaluate-skills.md). Give a fresh agent a task
-  from an earlier thread and compare its work with what you learned later.
+## What does the user want to leave with?
 
-Respect the user's limits on other agents, models and review costs.
+Read the matching playbook and follow its linked skills as you need them.
+Choose by the requested outcome, not by words like “bug” or “design”.
 
-## Skills
+- [Investigation](playbooks/investigation.md): an answer, diagnosis or recommendation.
+  “Is this a bug?” asks for evidence, not edits.
+- [Bug fix](playbooks/bug-fix.md): a correction to behavior people already rely on.
+- [Feature delivery](playbooks/feature-delivery.md): a new capability. Stop after
+  planning if the user only asked for a proposal.
+- [Refactoring](playbooks/refactoring.md): simpler code with the same behavior.
+- [Evaluation](playbooks/evaluation.md): evidence about a skill, workflow or model.
 
-- [plan-feature](../plan-feature/SKILL.md): Make a plan with the user or work out
-  a proposed plan yourself.
-- [iterative-implementation](../iterative-implementation/SKILL.md): Take the plan through local commits,
-  verification, feedback and final review.
-- [taking-feedback](../taking-feedback/SKILL.md): Investigate feedback, decide
-  what needs changing, and finish the fixes.
-- [design-review](../design-review/SKILL.md): Review how the completed feature fits
-  into the codebase.
-- [hyprland-app-test](../hyprland-app-test/SKILL.md): Test desktop apps on Hyprland.
-  This is not a testing tool for web apps, services or libraries.
-- [split-to-prs](../split-to-prs/SKILL.md): Split a change into smaller pull requests
-  when needed.
-- [diff-review-site](../diff-review-site/SKILL.md): Create an explained, side-by-side
-  diff website when the user asks for one.
+Respect limits on changes, agents and spending. Push or open PRs only when asked.
+
+## When one skill is enough
+
+Use [design review](../design-review/SKILL.md) for an architectural assessment,
+[planning](../plan-feature/SKILL.md) for a proposal, or [iterative implementation](../iterative-implementation/SKILL.md)
+to continue an existing plan. Use [taking feedback](../taking-feedback/SKILL.md)
+for review findings. You can also [test a desktop app on Hyprland](../hyprland-app-test/SKILL.md),
+[split work into PRs](../split-to-prs/SKILL.md) or [explain a diff](../diff-review-site/SKILL.md).

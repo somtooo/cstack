@@ -1,12 +1,17 @@
 ---
 name: verify-behavior
-description: Establish what happens through a real application, command or public API. Use to verify a feature, reproduce a report before editing, or investigate conflicting test and user observations.
+description: Explore an existing workflow or establish what happens through a real application, command or public API. Use to verify a feature, reproduce a report before editing, or investigate conflicting test and user observations.
 disable-model-invocation: true
 ---
 
 # Verify behavior
 
-Start with the action, the conditions under which it matters and the result a
+When exploring, follow a typical user or client through the existing workflow.
+Vary one condition at a time to learn what affects the result. Describe what
+happens without assuming every detail is intentional. An experiment can answer
+a question without becoming a permanent test.
+
+When verifying a claim, start with the action, the conditions and the result a
 person should observe. Explain why that result is expected. A comparison with an
 earlier version can reveal a change; the requirements tell you whether it is wrong.
 

@@ -38,7 +38,7 @@ class SkillLayoutTests(unittest.TestCase):
         playbooks = self.root / "skills/cstack/playbooks"
         playbooks.mkdir()
         with self.entry.open("a") as output:
-            for name in ("feature-delivery.md", "evaluate-skills.md"):
+            for name in checker.PLAYBOOKS:
                 (playbooks / name).write_text(f"# {name}\n")
                 output.write(f"\n[{name}](playbooks/{name})\n")
 
@@ -47,6 +47,10 @@ class SkillLayoutTests(unittest.TestCase):
 
     def test_complete_collection(self):
         self.assertEqual(self.errors(), [])
+
+    def test_entry_is_discoverable_by_name(self):
+        self.entry.write_text(self.entry.read_text().replace('name: cstack', 'name: cstack\ndisable-model-invocation: true'))
+        self.assertIn('cstack: allow agents to discover the entry skill by name', self.errors())
 
     def test_missing_package(self):
         (self.root / "skills/plan-feature/SKILL.md").unlink()
@@ -138,14 +142,14 @@ class SkillLayoutTests(unittest.TestCase):
         self.assertTrue(any("broken local link" in error for error in self.errors()))
 
     def test_missing_evaluation_playbook(self):
-        (self.entry.parent / "playbooks/evaluate-skills.md").unlink()
-        self.assertIn("cstack: missing playbook evaluate-skills.md", self.errors())
+        (self.entry.parent / "playbooks/evaluation.md").unlink()
+        self.assertIn("cstack: missing playbook evaluation.md", self.errors())
 
     def test_unlinked_evaluation_playbook(self):
         self.entry.write_text(self.entry.read_text().replace(
-            "[evaluate-skills.md](playbooks/evaluate-skills.md)", "evaluate-skills.md"
+            "[evaluation.md](playbooks/evaluation.md)", "evaluation.md"
         ))
-        self.assertIn("cstack: no link to playbook evaluate-skills.md", self.errors())
+        self.assertIn("cstack: no link to playbook evaluation.md", self.errors())
 
     def test_unexpected_playbook(self):
         (self.root / "skills/cstack/playbooks/another-workflow.md").write_text("# Not requested\n")

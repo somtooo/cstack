@@ -44,7 +44,7 @@ For example, check which scenarios a shared test helper would have to preserve.
 
 ## 3. Choose the repair
 
-First consider deleting unnecessary behavior or reusing an existing operation. A
+First consider deleting unnecessary behavior or [reusing an existing operation](../principle-reuse-before-you-build/SKILL.md). A
 local correction is enough if it enforces the rule wherever it applies. If callers
 must coordinate to keep it true, use [architect](../architect/SKILL.md) to reconsider
 who should own it. Prefer the simplest complete design, not the fewest changed lines.
@@ -56,6 +56,11 @@ If the report contains only rejected claims or mechanical cleanup, explain the
 rejections, finish the cleanup and check that behavior stayed the same. Commit it
 with the related work or separately if that work was already reviewed. No repair
 review is needed. A new feature isn't a repair just because someone commented on it.
+
+A local fix with a known cause, one owner and a direct before/after check can go
+straight to step 4. Commit it after verification and report the evidence. No
+separate repair review is needed. Treat changes to shared rules, ownership, data
+safety or uncertain effects as substantive, even if the diff is small.
 
 For substantive changes, follow [the evidence guide](references/repair-gate.md) from
 the start. Capture the failing behavior **before editing**, or document the existing
@@ -76,9 +81,9 @@ to decide which checks belong in the permanent suite. A useful investigation nee
 not leave a new test for every example.
 
 Inspect actual failures: a test that failed during setup never exercised the bug.
-Share runs that genuinely cover several promises. Run the decision check, commit
-verified repairs locally unless instructed otherwise, and capture final evidence
-on that commit. Keep unrelated changes out.
+Share runs that genuinely cover several promises. For substantive changes, run
+the decision check. Commit verified repairs locally unless instructed otherwise
+and capture final evidence on that commit. Keep unrelated work out.
 
 ## 5. Finish the work
 

@@ -67,7 +67,10 @@ assigned to later slices. A slice named `final` does not enable that check itsel
 | `items[].departure` | For revised, removed or inapplicable obligations: `reason`, `alternatives`, `caller_burden`, `maintenance`, `validation` and `authority`. |
 
 A planned deletion that was completed is `implemented`. `removed` means retiring
-the obligation itself, which needs an explanation. A departure must explain the
+the proposed obligation itself, which needs an explanation. If existing code already
+meets the requirement, link that operation and the check that proves it. Retire the
+redundant mechanism, not the promise. An engineering choice within the user's
+constraints can cite that scope as its `authority`; it doesn't require new approval. A departure must explain the
 discovery, why the agreed approach no longer fits, the alternative chosen, its
 costs, validation and the authority to make that choice. Recording it does not
 make it justified or authorize changing a product requirement.

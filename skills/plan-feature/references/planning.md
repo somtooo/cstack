@@ -27,7 +27,9 @@ for an existing design from your own interpretation.
 Walk through how the chosen design will work. Introduce each concept before using
 it to explain the next. Show the main types and operations with focused code
 sketches. Label proposed code clearly so readers do not mistake it for existing code.
-Explain how the design fits the current system and what it replaces.
+Show which existing operations do the work, where they fall short and what the
+proposal replaces. Make clear which parts are product promises and which are
+engineering choices that implementation may improve.
 
 Put diagrams beside the explanation they support. Use the actual component names
 and label the relationships. A sequence diagram can show an interaction; a component
@@ -53,7 +55,8 @@ as the design changes, and give the user its absolute HTML path.
 End with a short implementation outline. Each horizontal slice completes one
 narrow responsibility, including its callers and checks. State the result, the
 code to change, dependencies, and how to verify both the new behavior and the
-existing behavior it could affect. Order slices by dependency and risk. Give each
+existing behavior it could affect. Put a risky integration early enough to change
+course. Say what observation would make you reconsider the design. Give each
 slice a short identifier and a title that would make sense as a commit. Use stable
 headings such as `### D1. Validate an order before submission` for decisions the
 implementation must preserve.

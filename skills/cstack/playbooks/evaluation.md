@@ -1,13 +1,19 @@
-# Evaluate a skill with a past engineering decision
+# Evaluate a skill, playbook or model
 
-Pick one question the history can answer. For example, would a reviewer have
+Choose one question and decide what evidence would answer it. For a playbook,
+check which instructions the agent actually follows and where it stops. For a
+model comparison, keep the task, skills, tools and permissions the same.
+
+Prefer a past engineering decision when you have one. For example, would a reviewer have
 noticed that a change could break the next upgrade? Give a fresh agent the patch
 as it looked then. Keep the later upgrade failure for grading. You don't need to
 build the feature again.
 
 ## 1. Choose where to start and stop
 
-Read the supplied thread and match its decisions to source revisions. For a
+If there's no history, build a small realistic project with a public contract
+and a way to check the result independently. Otherwise match the decisions in
+the supplied thread to source revisions. For a
 **design**, start before implementation and ask for a proposal. For a **review**,
 stop at the patch before the fixes. For **feedback**, give the agent the original
 report and the code it describes. Ask for implementation only if that's what the
@@ -38,6 +44,7 @@ Check that the agent can read the inputs and return its work without waiting for
 interactive approval. For example, a reviewer with no shell access can read a
 saved patch and return the report in chat.
 
+Use ordinary project names and remove clues about the exercise or other agents.
 Write the request as a user would. Say what to deliver and what the agent may run,
 without hinting at the expected findings. Save the prompt, revisions and model
 settings. Use only authorized tools, models and spending. Don't let the agent
@@ -45,6 +52,10 @@ launch more evaluations. If you can't run a fresh session, hand over the prepare
 exercise and say it hasn't run.
 
 ## 3. Check what happened
+
+For comparisons, label outputs anonymously and assess them against the same
+criteria before revealing the models. If using an authorized independent judge,
+withhold model identities and check its conclusions yourself.
 
 Read the result alongside the session's tool calls. Which definitions and callers
 did the agent actually inspect? What did it run, and do the results support its

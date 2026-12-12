@@ -7,7 +7,7 @@ disable-model-invocation: true
 # Plan a feature
 
 Produce an architectural proposal that explains the solution and why it fits.
-The proposal is the result of the investigation, not a checklist of tasks.
+Give the engineer a sound place to start and explain what building it should teach them.
 Read the linked skills when using them; their names alone are not instructions.
 
 ## 1. Understand the codebase
