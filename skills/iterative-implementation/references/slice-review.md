@@ -30,7 +30,8 @@ python3 scripts/check_implementation_plan.py reserve --history /evidence/reviews
 ```
 
 `--limit` is the user's total authorized launch count, not a default of three.
-Omit it if no numeric limit applies. A blocked reservation means **do not launch**.
+Omit it if no numeric limit applies. A recorded limit persists across cycles;
+omitting it later cannot increase the budget. A blocked reservation means **do not launch**.
 Keep the returned descriptor for `review.launch`. The script records an attempt;
 it cannot grant permission, recognize relabeled work or judge the evidence.
 

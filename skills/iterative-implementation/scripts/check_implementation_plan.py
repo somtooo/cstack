@@ -178,11 +178,20 @@ def reserve_review(directory, cycle, mode, reason, limit=None, reassessment=None
     require(cycle.strip() and reason.strip(), "identify the unresolved work and why it needs review")
     directory.mkdir(parents=True, exist_ok=True)
     history = sorted(directory.glob("launch-*.json"))
-    require(limit is None or len(history) < limit, "user review limit reached")
+    require(all(path.name == f"launch-{index:04d}.json" for index, path in enumerate(history, 1)),
+            "incomplete review launch history")
     previous = [json.loads(path.read_text()) for path in history]
+    if previous and previous[-1].get("limit") is not None:
+        prior_limit = previous[-1]["limit"]
+        require(limit is None or limit <= prior_limit, "cannot raise a recorded review limit")
+        limit = prior_limit if limit is None else limit
+    require(limit is None or len(history) < limit, "user review limit reached")
+    cycle = cycle.strip()
     number = 1 + sum(row["cycle"] == cycle for row in previous)
     require(number <= 4, "no fifth review; ask the user how to proceed")
     record = {"cycle": cycle, "round": number, "mode": mode, "reason": reason}
+    if limit is not None:
+        record["limit"] = limit
     if number == 3:
         require(reassessment and substantive(reassessment), "round 3 needs a design reassessment")
         record["reassessment"] = reassessment

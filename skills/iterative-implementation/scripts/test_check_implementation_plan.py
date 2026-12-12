@@ -84,6 +84,15 @@ class PlanGateTests(unittest.TestCase):
         with self.rejected("no fifth"):
             gate.reserve_review(directory, "orders", "focused", "Review one more time")
 
+    def test_resume_keeps_total_budget_across_cycles(self):
+        directory = self.proof.parent / "reviews"
+        gate.reserve_review(directory, "orders", "focused", "Check order entry", limit=2)
+        gate.reserve_review(directory, "orders", "repair", "Check repair")
+        with self.rejected("user review limit"):
+            gate.reserve_review(directory, "integration", "full", "Final review")
+        with self.rejected("cannot raise"):
+            gate.reserve_review(directory, "integration", "full", "Final review", limit=3)
+
     def test_focused_review_cannot_satisfy_final_acceptance(self):
         self.record_review()
         self.check("accepted")
