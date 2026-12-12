@@ -36,8 +36,8 @@ python3 -B -m unittest discover -s skills/design-review
 python3 -B -m unittest discover -s skills/iterative-implementation/scripts
 ```
 
-These check the files and scripts. [The Focus Mode experiments](docs/focus-mode-evaluation.md)
-show how agents used the skills on real work.
+These commands check the files and scripts. See [how Neon and Opus used Cstack](docs/playbook-evaluation.md)
+for the decisions they made on real code and the mistakes they missed.
 
 Some skills were adapted from Lauren Tan's P-Stack. See [origins](docs/skill-origins.json)
 and the [MIT license](docs/PSTACK-LICENSE).
