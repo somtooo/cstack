@@ -51,9 +51,9 @@ Read the complete operations and callers against the [design principles](../desi
 Compare the diff with the decision. Would removing any new guard or test cost
 users or clients anything? Look for a path that bypasses the new rule and a nearby
 case it should leave alone.
+
 For ordinary feature work, record the checks that answer those questions. Reserve
 the full repair procedure for substantive fixes, not every new slice.
-
 
 **Make one local commit per verified horizontal slice** unless the user or repository
 requires otherwise. Include its callers, tests and documentation. Combine slices that
@@ -85,8 +85,8 @@ Read the entire diff from the original base against the requirements. Knowing
 what you know now, would you still build it this way? Look for temporary decisions
 that became permanent and rules several callers have to remember.
 
-Finish necessary cleanup, including tests, names, documentation and obsolete code. Run integration checks and
-`ready --final`. Request one independent **full** design review of that entire range.
+Finish necessary cleanup, including tests, names, documentation and obsolete code.
+Run integration checks and `ready --final`. Request one independent **full** design review of that entire range.
 Use the same launch policy and resolve its findings. Renew affected checks and
 reviews for substantive repairs. Run `accepted --final` on the reviewed source.
 

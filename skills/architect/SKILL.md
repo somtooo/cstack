@@ -33,8 +33,9 @@ Do not assume the current structure must survive.
 
 For each design, identify the assumptions that would make it unworkable if false.
 Choose the hardest realistic scenario it must support and follow it through the
-proposed operations. Read and cite the relevant definitions and callers. A function's
-name or signature does not establish what it does or whether it can be used here.
+proposed operations. Trace the call all the way back to its caller. At each step,
+what does the caller still hold, and can the next operation reach it again? Cite
+the definitions that make the call safe, not just its signature.
 
 ## 4. Investigate before choosing
 
@@ -45,8 +46,8 @@ comparing prototypes would help. State the question and the observation that wou
 support or contradict the design before running the check.
 
 Exercise the proposed mechanism under the conditions the claim depends on. For a
-user-facing claim, [verify the behavior](../verify-behavior/SKILL.md). Do not add tests merely to complete a checklist
-or invent a runtime failure to justify a structural choice.
+user-facing claim, [verify the behavior](../verify-behavior/SKILL.md). Do not add tests merely to
+complete a checklist or invent a runtime failure to justify a structural choice.
 
 Keep the check code, command, output and source revision. Explain what each result
 establishes and what remains unknown. Keep prototypes isolated from production code.
@@ -57,9 +58,11 @@ Compare the designs using the [design principles](../design-review/references/de
 For any proposed exception or extra test scenario, [check its support](../taking-feedback/references/decision.md#check-what-justifies-an-addition)
 with `decision.py scope`. Include cases added after feedback. If the only reason
 is that a test can create the situation, drop it.
+
 Take the strongest counterexample you found against your preferred design and
 walk through it again. If it still breaks a requirement, revise the design or
-reject it, even if the user could work around the problem.
+reject it. A limitation shared by neighboring features is still a defect if it
+breaks the promise you're making here.
 
 Recommend one design and explain what you give up by choosing it. Distinguish
 what the source shows from what you observed. Which uncertainties block safe
