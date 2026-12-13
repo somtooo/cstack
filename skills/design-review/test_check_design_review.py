@@ -150,7 +150,46 @@ class DesignReviewGateTests(unittest.TestCase):
         self.git("commit", "--no-gpg-sign", "-m", "feature")
         commit = self.git("rev-parse", "HEAD")
         self.replace(self.project_path, "Source commit: working-tree", f"Source commit: {base}")
+        self.capture_check(base, commit)
         return base, commit
+
+    def capture_check(self, base, commit):
+        result = self.cli('--commit', commit, '--base', base, '--run-check', sys.executable,
+                          '-c', "from pathlib import Path; assert Path('src/helper.txt').read_text() == 'helper = 2\\n'; print('new value verified')")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        name = result.stdout.split('Review check: ')[-1].strip()
+        self.log_path.write_text(self.log_path.read_text().split('## Checks')[0] + '## Checks\n' + name)
+        return self.log_path.parent / name
+
+    def test_no_review_from_prose_or_changed_output(self):
+        base, commit = self.git_feature()
+        self.log_path.write_text(self.log_path.read_text().split('## Checks')[0] + '## Checks\nAll tests passed')
+        self.assert_failure('successful --run-check', commit=commit)
+        path = self.capture_check(base, commit)
+        path.with_suffix('.log').write_text('different output')
+        self.assert_failure('stale check', commit=commit)
+
+    def test_successful_run_does_not_hide_another_missing_record(self):
+        base, commit = self.git_feature()
+        with self.log_path.open('a') as log:
+            log.write('\ncheck-zzzz-missing.json\n')
+        self.assert_failure('missing check record', commit=commit, base=base)
+
+    def test_failed_run_cannot_accept_review(self):
+        base, commit = self.git_feature()
+        result = self.cli('--commit', commit, '--base', base, '--run-check', sys.executable,
+                          '-c', "print('failed'); raise SystemExit(1)")
+        self.assertEqual(result.returncode, 1)
+        self.log_path.write_text(self.log_path.read_text().split('## Checks')[0] + '## Checks\n' + result.stdout)
+        self.assert_failure('successful --run-check', commit=commit)
+
+    def test_grouped_name_does_not_cover_both_operations(self):
+        base, _ = self.git_feature()
+        (self.root / 'src/api.rs').write_text('pub(crate) fn register() {}\nfn unregister() {}\n')
+        self.git('add', 'src/api.rs')
+        self.git('commit', '-m', 'Add operations')
+        self.replace(self.log_path, '| mode |', '| register, unregister |')
+        self.assert_failure('separate name audit row: register, unregister', commit='HEAD', base=base)
 
     def cli(self, *args):
         return subprocess.run(
@@ -161,18 +200,19 @@ class DesignReviewGateTests(unittest.TestCase):
     def test_complete_review_passes(self):
         self.assertEqual(GATE.check(self.root), [])
 
-    def test_cli_defaults_to_final_review(self):
+    def test_cli_requires_pinned_final_review(self):
         result = self.cli()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Design review gate passed", result.stdout)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('requires --commit', result.stderr)
 
     def test_legacy_one_round_flag_is_accepted(self):
-        self.assertEqual(self.cli("--one-round").returncode, 0)
+        base, commit = self.git_feature()
+        self.assertEqual(self.cli('--one-round', '--commit', commit, '--base', base).returncode, 0)
 
     def test_missing_project_understanding_blocks_delivery(self):
         self.project_path.unlink()
         self.assert_failure("missing regular project research file")
-        self.assertEqual(self.cli().returncode, 1)
+        self.assertEqual(self.cli('--project-only').returncode, 1)
 
     def test_empty_project_understanding_blocks_delivery(self):
         self.project_path.write_text("")
@@ -262,6 +302,8 @@ class DesignReviewGateTests(unittest.TestCase):
         errors = GATE.check(self.root, commit=commit, base=base)
         self.assertTrue(any("missing changed file" in error and "src/intermediate.txt" in error for error in errors), errors)
         self.replace(self.log_path, "## Concept map", "| src/intermediate.txt | [code](../src/intermediate.txt#L1) | Clean — independent constant |\n## Concept map")
+        self.assert_failure('stale check', commit=commit, base=base)
+        self.capture_check(base, commit)
         self.assertEqual(GATE.check(self.root, commit=commit, base=base), [])
         self.assertEqual(self.cli("--commit", commit, "--base", base).returncode, 0)
 
@@ -361,6 +403,17 @@ class DesignReviewGateTests(unittest.TestCase):
     def test_final_sections_must_be_in_order(self):
         self.replace(self.final_path, "## Findings", "## Validation")
         self.assert_failure("specified order")
+
+    def test_draft_checked_before_delivery_with_root_relative_citations(self):
+        base, commit = self.git_feature()
+        draft = self.log_path.parent / 'draft.md'
+        self.final_path.rename(draft)
+        args = ['--base', base, '--commit', commit]
+        good = self.cli(*args, '--draft')
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertNotEqual(self.cli(*args).returncode, 0)
+        draft.write_text(draft.read_text() + '\n[helper](src/helper.txt#L2)\n')
+        self.assertIn('citation line range', self.cli(*args, '--draft').stderr)
 
     def test_no_findings_can_retain_existing_design(self):
         self.replace(self.log_path, "### F1\nSplit ownership across callers.", "No findings.")

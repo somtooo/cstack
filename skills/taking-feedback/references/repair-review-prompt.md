@@ -1,9 +1,11 @@
-# Fresh repair-and-preservation review prompt
+# Review a repair and what it must preserve
 
 Fill the slots with neutral facts, not the fixer's safety argument. Retain the
 actual delivered prompt. Use only an authorized reviewer and model.
 
-> Review the repair independently, before its submission for final review.
+> Review the repair independently. Read the changed code and run targeted checks
+> in isolation. Use the earlier IDs to say what was resolved, withdrawn, remains
+> open or is blocked. Check what actually changed, not what the author promised.
 >
 > Requirements: [authoritative paths]
 > Reviewed base: [full commit]
@@ -39,13 +41,15 @@ actual delivered prompt. Use only an authorized reviewer and model.
 >
 > Return:
 > 1. Exact source fingerprint reviewed, and actual commands/evidence.
-> 2. Each distinct finding: observable effect, supported entry point, defining
->    code, violated requirement and reproduction or explicit uncertainty.
+> 2. Under `## Findings`, give each open issue a heading (`### F1`, etc.) or
+>    write only `No findings.` Explain the effect, supported entry point, defining
+>    code, violated requirement and reproduction or uncertainty. List closed IDs
+>    as bullets outside Findings, with the evidence for closing them.
 > 3. Coverage by repair/preservation obligation ID: code/test inspected,
 >    counterexample attempted, result and untested limits.
 > 4. Decision/scope concerns, unnecessary machinery and tests to reuse or retire.
-> 5. Explicit remaining risks, or an explicit zero-findings statement.
+> 5. Any remaining risks.
 >
 > Do not edit implementation, silently broaden product requirements or start
-> another reviewer. This is the repair gate, not a substitute for a later
-> clean-room whole-feature review.
+> another reviewer. This review alone does not certify a whole feature. If also
+> asked for a full review, satisfy both sets of checks on this same revision.

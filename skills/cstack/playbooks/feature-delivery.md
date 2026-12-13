@@ -1,6 +1,6 @@
 # Feature delivery
 
-## 1. Settle the design
+## 1. Choose a starting design
 
 Start with the user's goal, what must keep working and how far they want you to go.
 If they supplied an accepted design, check it against the current code and keep it
@@ -8,7 +8,7 @@ unchanged. Otherwise use [plan-feature](../../plan-feature/SKILL.md) to develop 
 proposal or improve an existing draft.
 
 Stop if the user asked only for a plan. When designing with them, present the
-proposal and wait for their review. Once the design is settled, continue with the
+proposal and wait for their review. Once you agree on a starting point, continue with the
 implementation they requested. Resolve decisions that block safe progress first.
 Use an early slice to test assumptions that only implementation can settle.
 

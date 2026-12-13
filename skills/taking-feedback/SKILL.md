@@ -12,7 +12,11 @@ those questions separately.
 ## 1. Establish what's wrong
 
 Read the requirements, agreed design and entire report. Account for every finding,
-but group examples that share a cause. Explain what should happen, what happened
+but split claims that need different decisions. For each ask: **Is it true? Does
+it belong in this change? Would the suggested fix help?** A real issue can be
+unrelated, and a useful finding can come with a bad fix.
+
+Group examples that share a cause. Explain what should happen, what happened
 instead and why the difference matters. [Check the setup](../principle-experience-first/SKILL.md)
 before accepting a counterexample. A reviewer can invent an unsupported case too.
 
@@ -22,7 +26,10 @@ concern, show the problem in the code and explain its cost. Repeated setup can m
 tests hard to maintain even when they all pass.
 
 Decide whether the change introduced the problem, must fix an existing problem to
-meet the requirements, or can leave it outside this work. Keep uncertainty visible.
+meet the requirements, or can leave it outside this work. Compare the same action
+at the feature base before accepting a regression. For confusing interfaces,
+[read related calls together](../principle-name-by-responsibility/SKILL.md).
+Keep uncertainty visible.
 A rare risk of data loss deserves investigation even if you can't reproduce it locally.
 
 If asked only to investigate, report the diagnosis and limits without editing.
@@ -49,8 +56,12 @@ local correction is enough if it enforces the rule wherever it applies. If calle
 must coordinate to keep it true, use [architect](../architect/SKILL.md) to reconsider
 who should own it. Prefer the simplest complete design, not the fewest changed lines.
 
-If the problem recurs or a repair causes another failure, [challenge the premise](../principle-attack-the-premise/SKILL.md)
-before patching again. Record what the earlier fix assumed and what disproved it.
+Look at the repairs together, even if the number of findings is falling.
+If they keep adding exceptions or moving the problem between callers,
+[challenge the premise](../principle-attack-the-premise/SKILL.md) before patching again. Record what the earlier fix assumed and what disproved it.
+Before reversing a decision, show which requirement or evidence changed. A new
+reviewer's preference isn't evidence. If a claim is unclear, ask the reviewer to
+show the missing step before writing a workaround.
 
 If the report contains only rejected claims or mechanical cleanup, explain the
 rejections, finish the cleanup and check that behavior stayed the same. Commit it
@@ -87,9 +98,12 @@ and capture final evidence on that commit. Keep unrelated work out.
 
 ## 5. Finish the work
 
-For substantive repairs, request a fresh [repair and preservation review](references/repair-review-prompt.md)
-on the exact repair, separate from the whole-feature review. Only the lead agent
-manages spending and launches reviews. If working alone, that responsibility is yours.
+For substantive repairs, request a [repair and preservation review](references/repair-review-prompt.md)
+on the exact revision. Return to the reviewer who raised the finding. Show the
+changes, disagreements and evidence by finding ID. Ask them to verify the repair
+and what must still work. If another review is already planned, include these
+obligations up front so the same run can cover both. Only the lead agent spends
+reviews. If working alone, that responsibility is yours.
 Respect the budget. Missing permission blocks a required review; a waiver isn't a pass.
 Investigate new findings and run the evidence guide's final check before acceptance.
 

@@ -19,12 +19,18 @@ major responsibility, [find the closest existing operation](../principle-reuse-b
 Trace a caller. Does the rule need to change, or just the conditions under which
 it runs? Show the specific gap before proposing new machinery.
 
+Spend the most time on the types and operations other code will depend on.
+What must they guarantee so each caller doesn't have to enforce the same rule?
+Try them from the callers that put the greatest strain on those guarantees.
+Leave choices that are cheap to reverse to the engineer building the slice.
+
 ## 2. Design it twice
 
 Start by seeing how far existing capabilities can take you. Compare that with a
 genuinely different approach. For both, show equally concrete sketches of the
 proposed types, interfaces and function signatures, plus a short example of how
-existing code would use them. Explain the module boundaries and how the design
+existing code would use them. [Read those calls together](../principle-name-by-responsibility/SKILL.md).
+Explain the module boundaries and how the design
 meets the requirements. Label sketches as proposed code, not implemented behavior.
 Different names for the same structure do not count as different designs.
 Do not assume the current structure must survive.
@@ -64,7 +70,8 @@ walk through it again. If it still breaks a requirement, revise the design or
 reject it. A limitation shared by neighboring features is still a defect if it
 breaks the promise you're making here.
 
-Recommend one design and explain what you give up by choosing it. Distinguish
+Recommend one design. Which limitation are you accepting, why does it fit
+this system, and what would make you reconsider it? Distinguish
 what the source shows from what you observed. Which uncertainties block safe
 progress? Which can an early slice settle? For each, explain what result would
 change your recommendation. Leave room for implementation to improve the design.

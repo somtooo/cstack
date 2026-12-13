@@ -1,7 +1,11 @@
 # Cstack
 
-Cstack is a collection of engineering playbooks for coding agents. Tell the agent
-what you want. It chooses a playbook and reads the skills it needs for that job.
+Cstack helps engineers build software iteratively with coding agents. Tell the
+agent what you want. It chooses a playbook and reads the skills it needs.
+
+Start with the problem. Understand the system. Spend time on the few decisions
+that other code will depend on. Build in small steps and let what you learn
+change the design.
 
 ## Install
 
@@ -25,11 +29,14 @@ To update, run `git -C ~/.agents/skills/cstack pull --ff-only`.
 | “Cstack, simplify retries without changing the API.” | [Refactoring](skills/cstack/playbooks/refactoring.md) — simpler code and evidence that callers get the same results |
 | “Cstack, would our reviewer have caught this regression?” | [Evaluation](skills/cstack/playbooks/evaluation.md) — a fresh attempt without the answer, compared with what happened |
 
+Read [how we build software](skills/cstack/philosophy.md) for the thinking behind
+the playbooks. The agent commits verified work locally. Publishing and paid reviews need permission.
 
-Cstack [starts with the user’s goal](skills/cstack/philosophy.md). The agent looks
-for code it can reuse and revises the design as it learns. It commits verified
-work locally. Publishing and paid reviews need permission. Implementation reviews
-use Neon High through `agy`.
+When you authorize reviews, Cstack uses Neon High through `agy`. One reviewer
+follows the work across commits. A different reviewer checks the finished feature
+from scratch. If the feature fits in one slice, it goes straight to that final
+review. Reviewers check the code and run targeted tests. If they find a problem,
+they get a second turn to challenge their own conclusions before you see the report.
 
 ## Check changes
 

@@ -46,7 +46,12 @@ python3 scripts/check_implementation_plan.py digest /evidence/implementation-pla
 python3 scripts/check_implementation_plan.py check /evidence/implementation-plan-r1.json --root /source/worktree --stage accepted --slice A --receipt /evidence/accepted-r1.json
 ```
 
-`init`, `snapshot` and accepted receipts are write-once. `inventory` permits unfinished
+When no review is due, add `--receipt /evidence/ready-r1.json` to `ready` and
+continue to the next slice. This records self-verification, not independent
+acceptance. The next review covers the cumulative change. Never use a `ready`
+receipt to dismiss an open finding or claim delivery.
+
+`init`, `snapshot` and receipts are write-once. `inventory` permits unfinished
 work. It is not a completion check. For final delivery, add `--final` to the final
 `ready` and `accepted` checks. This rejects all pending decisions, including those
 assigned to later slices. A slice named `final` does not enable that check itself.
@@ -59,7 +64,7 @@ assigned to later slices. A slice named `final` does not enable that check itsel
 | --- | --- |
 | `feature_base` | Full SHA immediately before the first feature commit. Preserve it across all slices. |
 | `declared_slices` | Unique slice IDs, in the order supplied or explicitly revised. |
-| `completed_slices` | Earlier accepted slices whose obligations remain complete. |
+| `completed_slices` | Earlier verified slices whose obligations remain complete. |
 | `items[].owner_slice` | The declared slice responsible for the decision. Do not leave `unassigned`. |
 | `items[].status` | `pending`, `implemented`, `revised`, `removed` or `not-applicable`. |
 | `items[].summary` | What the implementation actually does. |
@@ -84,13 +89,13 @@ the checker does not certify remote URLs.
 ## Preserve progress when the design changes
 
 Before starting the next slice, copy the implementation plan to a new revision.
-Keep the previous accepted receipt, set `previous` to its `{path, sha256}` descriptor,
+Keep the previous `ready` or `accepted` receipt, set `previous` to its `{path, sha256}` descriptor,
 and copy its completed slice list into `completed_slices`. Clear `snapshot`,
 `self_review` and `review` until the new work has been checked. Record the next
 slice's pre-edit decision before changing its code.
 
 Checks compare slice assignments and completed history against the previous receipt.
-Without previous acceptance, the first checked slice must be the first declared one,
+Without a previous receipt, the first checked slice must be the first declared one,
 and no earlier completed history may be claimed.
 
 If an obligation changes slices or earlier work is reopened, add a `replanning`
@@ -132,8 +137,7 @@ Do not relabel an old run as a test of changed code.
 plan directory for each feature. If planning already used a review, set `review_history`
 to that same directory before the first slice. Keep it across revisions and use its
 absolute path for `reserve --history`. For an older plan without this field, set it
-to the existing launch directory before self-review. Record the ongoing `review_cycle`
-before launching and reuse it after interruptions. The directory contents stay outside
+to the existing launch directory before self-review. Keep the same cycle label for unresolved work. The directory contents stay outside
 the digest so recording a launch does not change the plan the reviewer received.
 
 After settling decisions, names and execution records, compute:
@@ -159,7 +163,9 @@ evidence file. If it changed, keep the report but do not accept it for the chang
 Give the reviewer requirements and recorded deviations as claims to challenge,
 not prior approval. Follow [the review launch guide](slice-review.md), then investigate
 its findings through [taking-feedback](../../taking-feedback/SKILL.md). Add `review`
-only after that review actually ran and the findings were resolved:
+only after that review actually ran and the findings were resolved. Copy `prompt`,
+`trace`, `report` and `session` from the recorded reply. The runner binds those
+files to the request, mode and revision even when there are no findings.
 
 ```json
 {
@@ -171,18 +177,18 @@ only after that review actually ran and the findings were resolved:
   "reviewer": "actual model and effort",
   "session": "actual execution/session reference",
   "disposition": "no-blocking-findings",
-  "prompt": {"path": "/evidence/prompt.txt", "sha256": "actual hash"},
-  "report": {"path": "/evidence/report.md", "sha256": "actual hash"},
-  "trace": {"path": "/evidence/trace.jsonl", "sha256": "actual hash"},
+  "prompt": {"path": "/review/.design-review/draft.prompt", "sha256": "actual hash"},
+  "report": {"path": "/review/design-review.md", "sha256": "actual hash"},
+  "trace": {"path": "/review/.design-review/defense.jsonl", "sha256": "actual hash"},
   "triage": {"path": "/evidence/triage.md", "sha256": "actual hash"},
   "execution": {"path": "/evidence/review-status.json", "sha256": "actual hash"}
 }
 ```
 
 Copy `cycle` and `round` from the reserved launch into the execution JSON. Record
-`mode` as `focused`, `repair` or `full` in the review. For `accepted --final`, retain
-the last slice's acceptance separately and use a new plan revision for the full
-review. Keep the last slice ID. The execution JSON must include `base` equal to
+`mode` as `focused`, `repair` or `full` in the review. For a `full` review use `accepted --final`
+with the last slice ID. No separate focused acceptance is needed. The execution
+JSON must include `base` equal to
 `feature_base` and `commit` equal to the clean candidate HEAD. Set `report` to the
 review checkout's `design-review.md`. Final acceptance reruns the bundled design
 checker there against that range. Keep the review checkout separate so its files
@@ -195,12 +201,26 @@ runner output, not predictions. A source-only comparison misses changes to exter
 linked evidence. Retain the plan digest from before and after the review as well.
 A timeout, empty report or unresolved preservation failure cannot support acceptance.
 
+In the triage file, give each finding from this conversation one line, including
+those closed in earlier rounds. Use the IDs printed by `record` (`F-1` becomes
+`F1`). Use `verified`, `rejected`, `withdrawn` or
+`mechanical` and cite the evidence. In final triage prefix the earlier reviewer's
+IDs with `iterative.` so the two reviewers can both use `F1`. For example:
+
+```text
+iterative.F1: verified The new caller uses the shared operation; see repair.diff:27.
+F1: rejected Both base and candidate reject that input; see comparison.log:9.
+```
+
+A promise to fix something is not verification. Leave unresolved items open;
+they block acceptance. With no findings, say so. Reuse this triage in the repair
+record when it also contains the required repair details.
+
 For substantive repairs, update the implementation plan and point `decision` to the
 latest pre-edit repair record; give the reviewer earlier decisions too. Run `ready`
-and save its digest before the fresh repair review. Include that scope in the repair
-prompt. The same fresh review may support both the feedback repair check and slice
-acceptance. Keep their different snapshot formats intact. The final whole-feature
-review is separate; do not backfill its scope into an earlier review.
+and save its digest before asking for a recheck. One review can cover the repair
+and the slice or whole feature if requested up front. Preserve both snapshot
+formats. Never backfill a broader scope into an earlier review.
 
 When only permitted mechanical fixes remain, accept the revision actually reviewed
 before making those fixes. Record and validate the cleanup in a new plan revision,

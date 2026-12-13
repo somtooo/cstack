@@ -68,6 +68,8 @@ and one `tests: actual agreed suite command` line per suite. Each finding uses
   `impact` and `source` (defining links). For `REAL` add `fix` and `verification`
   describing the comparison and executed check. Keep the class history below.
 - Verdicts are `REAL`, `NOT-A-BUG`, `NOT-REPRODUCED`, `WONT-FIX`, or `DUPLICATE`.
+- Use `REAL` for a confirmed problem this change must fix. Use `WONT-FIX` for a
+  true but unrelated issue and explain why it falls outside the request.
 - A non-REAL verdict also needs `reason`; do not turn uncertainty into a rejection.
 - A REAL behavioral verdict also needs `reachable`, `today`, `fix`, `test`, and `mutation` IDs.
   For genuinely unavailable execution, use
@@ -108,7 +110,9 @@ The runner restores each file and appends results to `mutations.jsonl`. Only a
 compiling mutation killed by the intended assertion counts; inspect its output.
 These legacy results complement, not replace, the strict receipts below.
 
-Triage the fresh repair review into its own file with the same fields plus header
+Resume the reviewer for a new assessment of the repaired revision. A fresh
+assessment means inspecting new evidence, not starting another session.
+Triage the repair review in a separate file with the same fields plus header
 lines `review: /absolute/report.md` and `reviewed: full-current-HEAD`. Represent
 zero findings explicitly with a non-REAL `NONE` block and a reason. Retain the
 actual report and trace; do not invent a finding to fill the format.
@@ -138,7 +142,7 @@ Run `before` on the finding's actual pre-fix source plus reproduction tests
 on the original base; a regression introduced by a repair may instead fail on
 an intermediate version. Record that per-finding baseline without moving the
 original whole-diff/audit base. Preserve its originating review/context and
-reproduction-only delta for the fresh reviewer. The script pins identity and
+reproduction-only delta for the reviewer. The script pins identity and
 ancestry, not whether those edits really were test-only or the review context
 truly matches. Do not change history to manufacture receipts.
 
@@ -260,7 +264,7 @@ behavioral findings, provide an empty mutations log rather than inventing a muta
 
 Every `REAL` finding in either triage file must have a repair record. Additional
 records for proactively repaired code are allowed and need the same evidence.
-Use unique obligation IDs. The fresh reviewer must actually address `covered`
+Use unique obligation IDs. The reviewer must actually address `covered`
 in its report; the script checks the declared list, not its semantic truth.
 `findings` must equal the pre-review triage IDs. For zero findings, use an
 explicit non-REAL `NONE` triage block with the original required fields,
@@ -322,7 +326,7 @@ compatibility check can repeat suite work already recorded in receipts.
 Keep it within the agreed resource budget. Never replace suite commands with
 `true` or claim a test summary proves unnamed tests were collected.
 
-Any edits invalidate the review and current receipts. If a fresh review
+Any edits invalidate the review and current receipts. If the reviewer
 finds a new defect and repairs are authorized, redo the affected evidence and
 obtain review of the exact final repair; otherwise stop blocked. Do not
 silently label old evidence current or launch additional unauthorized reviews.

@@ -50,6 +50,17 @@ class SkillLayoutTests(unittest.TestCase):
     def test_complete_collection(self):
         self.assertEqual(self.errors(), [])
 
+    def test_review_launch_allows_checks_and_preserves_the_conversation(self):
+        skills = Path(__file__).resolve().parents[1] / 'skills'
+        guide = (skills / 'iterative-implementation/references/slice-review.md').read_text()
+        self.assertIn('--mode auto --sandbox --output-format stream-json', guide)
+        self.assertIn('--conversation ID', guide)
+        for path in (skills / 'iterative-implementation/SKILL.md',
+                     skills / 'taking-feedback/references/repair-review-prompt.md',
+                     skills / 'iterative-implementation/references/slice-review.md'):
+            self.assertNotIn('--mode plan', path.read_text())
+            self.assertNotIn('--dangerously-skip-permissions', path.read_text())
+
     def test_global_install_loads_the_bundled_guide(self):
         self.installed.write_text(self.installed.read_text().replace('skills/cstack/', 'skills/how/'))
         self.assertIn('SKILL.md: link to the bundled Cstack guide', self.errors())

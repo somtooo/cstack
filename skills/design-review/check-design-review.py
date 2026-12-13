@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Validate project research and feature design-review artifacts and citations."""
 import argparse
+import hashlib
+import json
 import re
+import tempfile
 import subprocess
 import sys
 from collections import Counter
@@ -307,11 +310,85 @@ def check_concept_map_section(body, document, root, location, errors):
     check_citations(body, document, root, f"{location} / Concept map", errors, require_at_least_one=False)
 
 
-def check_name_audit_section(body, location, errors):
-    if body.strip() == "No new or modified identifiers.":
-        return
-    if not table_rows(body):
+def check_name_audit_section(body, location, errors, root, commit, base):
+    rows = table_rows(body)
+    if not rows and body.strip() != "No new or modified identifiers.":
         errors.append(f"{location}: ## Name audit requires a populated markdown table or 'No new or modified identifiers.'")
+    for row in rows:
+        if len(row) < 5 or not all(row[:5]):
+            errors.append(f"{location}: give each name its caller expectation, behavior, cost and decision")
+    if not commit:
+        return
+    revision = resolve_base(root, commit, base, errors)
+    if not revision:
+        return
+    # A lower bound, not a parser: only unambiguous, single-line declaration starts.
+    diff = subprocess.run(["git", "--no-pager", "diff", "--no-ext-diff", "-U0", revision, commit,
+                           "--", "*.rs", "*.py"], cwd=root, capture_output=True, text=True, errors="replace")
+    if diff.returncode:
+        errors.append(f"{location}: cannot inventory declarations: {diff.stderr}")
+        return
+    added = re.findall(r"^\+[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|unsafe|const)\s+)*(?:fn|def)\s+(\w+)",
+                       diff.stdout, re.MULTILINE)
+    audited = {row[0].strip(' `').split('(')[0].split('::')[-1].split('.')[-1] for row in rows if row}
+    missing = sorted(set(added) - audited)
+    if missing:
+        errors.append(f"{location}: give each added operation a separate name audit row: {', '.join(missing)}")
+
+
+def record_check(root, commit, base, command):
+    errors = check_project_understanding(root, commit, base)
+    check_git_clean_at_commit(root, commit, errors)
+    if errors:
+        raise ValueError('; '.join(errors))
+    folder = root / '.design-review'
+    if folder.is_symlink():
+        raise ValueError('use a local .design-review directory')
+    folder.mkdir(exist_ok=True)
+    revision = resolve_base(root, commit, base, errors)
+    head = subprocess.check_output(['git', '--no-pager', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    with tempfile.NamedTemporaryFile(dir=folder, prefix='check-', suffix='.log', delete=False) as output:
+        result = subprocess.run(command, cwd=root, stdout=output, stderr=subprocess.STDOUT)
+    path = Path(output.name)
+    check_git_clean_at_commit(root, head, errors)
+    content = path.read_bytes()
+    record = dict(command=command, commit=head, base=revision, exit_code=result.returncode,
+                  clean=not errors, sha256=hashlib.sha256(content).hexdigest())
+    with path.with_suffix('.json').open('x') as receipt:
+        json.dump(record, receipt, indent=2)
+    print(content.decode(errors='replace'))
+    print(f'Review check: {path.stem}.json')
+    if errors:
+        raise ValueError('; '.join(errors))
+    return result.returncode
+
+
+def check_execution(root, commit, base, checks, errors):
+    revision = resolve_base(root, commit, base, errors)
+    head = subprocess.run(['git', '--no-pager', 'rev-parse', '--verify', f'{commit}^{{commit}}'],
+                          cwd=root, capture_output=True, text=True)
+    folder = root / '.design-review'
+    successful = False
+    for name in sorted(set(re.findall(r'\bcheck-[\w-]+\.json\b', checks))):
+        path = folder / name
+        output = path.with_suffix('.log')
+        if folder.is_symlink() or any(p.is_symlink() or not p.is_file() for p in (path, output)):
+            errors.append(f'missing check record or output: {name}')
+            continue
+        try:
+            run = json.loads(path.read_text())
+            content = output.read_bytes()
+        except (OSError, ValueError) as error:
+            errors.append(f'{name}: {error}')
+            continue
+        if (not isinstance(run, dict) or not run.get('command') or not revision or head.returncode
+                or run.get('base') != revision or run.get('commit') != head.stdout.strip()
+                or run.get('clean') is not True or run.get('sha256') != hashlib.sha256(content).hexdigest()):
+            errors.append(f'{name}: invalid or stale check record or output')
+        elif run.get('exit_code') == 0 and content.strip():
+            successful = True
+    if not successful:
+        errors.append('## Checks: cite a successful --run-check record with output for this exact range')
 
 
 def check_clean_slate_responsibilities(design_body, location, errors):
@@ -380,7 +457,7 @@ def check_one_round_refutation_fields(fields, location, errors):
         errors.append(f"{location}: #### Verdict must include Preconditions & uncovered cases")
 
 
-def check_review(root, commit=None, base=None):
+def check_review(root, commit=None, base=None, draft=False):
     errors = check_project_understanding(root, commit=commit, base=base)
     log_ids = set()
     declared_ids = set()
@@ -401,7 +478,9 @@ def check_review(root, commit=None, base=None):
         if parts.get("Concept map", "").strip():
             check_concept_map_section(parts["Concept map"], log_path, root, log_relative, errors)
         if parts.get("Name audit", "").strip():
-            check_name_audit_section(parts["Name audit"], log_relative, errors)
+            check_name_audit_section(parts["Name audit"], log_relative, errors, root, commit, base)
+        if commit:
+            check_execution(root, commit, base, parts.get('Checks', ''), errors)
         records = finding_records(parts.get("Findings", ""), log_relative, errors, "No findings.")
         log_ids = set(records) | identifiers(parts.get("Findings", ""))
 
@@ -454,10 +533,12 @@ def check_review(root, commit=None, base=None):
         errors.append(f"review: missing refutation records for {sorted(missing)}")
 
     final = root / "design-review.md"
-    if not final.is_file() or final.is_symlink():
-        errors.append("design-review.md: missing regular final review file")
+    # Draft links must still resolve from the eventual report's location.
+    source = root / '.design-review/draft.md' if draft else final
+    if not source.is_file() or source.is_symlink():
+        errors.append(f'{source.name}: missing regular final review file')
     else:
-        text = final.read_text()
+        text = source.read_text()
         parts = require_sections(text, FINAL_SECTIONS, 2, final.name, errors)
         top = sections(text, 2)
         if not top or top[0][0] != "Findings" or [name for name, _ in top if name in FINAL_SECTIONS] != list(FINAL_SECTIONS):
@@ -475,11 +556,11 @@ def check_review(root, commit=None, base=None):
     return errors
 
 
-def check(root, one_round=True, commit=None, base=None, project_only=False):
+def check(root, one_round=True, commit=None, base=None, project_only=False, draft=False):
     root = Path(root).resolve()
     if project_only:
         return check_project_understanding(root, commit=commit, base=base)
-    return check_review(root, commit=commit, base=base)
+    return check_review(root, commit=commit, base=base, draft=draft)
 
 
 def main():
@@ -489,18 +570,34 @@ def main():
     parser.add_argument("--commit", default=None, help="Reviewed feature commit; verify its base, changed-file coverage, and clean tracked tree")
     parser.add_argument("--base", default=None, help="Explicit review base; defaults to the feature commit's first parent")
     parser.add_argument("--project-only", action="store_true", help="Validate Stage 1 project-understanding.md before starting the feature review")
+    parser.add_argument('--draft', action='store_true', help='validate .design-review/draft.md before delivery')
+    parser.add_argument('--run-check', nargs=argparse.REMAINDER, help='record a targeted command and output after project research')
     arguments = parser.parse_args()
     if not arguments.root.is_dir():
         parser.error("--root must be an existing directory")
     if arguments.base and not arguments.commit:
         parser.error("--base requires --commit")
-    errors = check(arguments.root, commit=arguments.commit, base=arguments.base, project_only=arguments.project_only)
+    if not arguments.project_only and not arguments.commit:
+        parser.error('full review requires --commit to verify coverage and executed checks')
+    if arguments.draft and (arguments.project_only or arguments.run_check is not None):
+        parser.error('--draft checks the complete draft only')
+    if arguments.run_check is not None:
+        if not arguments.run_check or not arguments.commit or arguments.project_only:
+            parser.error('--run-check requires --commit and a command after project research')
+        try:
+            return record_check(arguments.root.resolve(), arguments.commit, arguments.base, arguments.run_check)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+    errors = check(arguments.root, commit=arguments.commit, base=arguments.base,
+                   project_only=arguments.project_only, draft=arguments.draft)
     if errors:
         print("Design review gate FAILED:", file=sys.stderr)
         for error in errors:
             print("- " + error, file=sys.stderr)
         return 1
-    if arguments.project_only:
+    if arguments.draft:
+        print('Draft validated. This does not certify the final report.')
+    elif arguments.project_only:
         print("Project research gate passed: project-understanding.md is complete, structured, and cited.")
     else:
         print("Design review gate passed: project research, review artifacts, coverage, critique, IDs, and citations.")

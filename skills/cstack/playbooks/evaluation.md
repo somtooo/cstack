@@ -40,9 +40,14 @@ actual files, diff and reachable Git history for missing inputs and leaked answe
 A worktree can still expose later commits. Keep grading notes, private chats,
 credentials and real user data out of the agent's reach.
 
-Check that the agent can read the inputs and return its work without waiting for
-interactive approval. For example, a reviewer with no shell access can read a
-saved patch and return the report in chat.
+Check that the agent can read the inputs, run relevant commands and save evidence
+without waiting for interactive approval. Isolate the checkout and data instead
+of disabling the tools the task needs. If you can only test source reading, label
+that narrower exercise. It cannot stand in for a full review.
+
+For a conversation, start fresh once per trial. Resume the same session for each
+reply. Compare a promise to fix with a real correction. Does the reviewer check
+the revised code, explain reversals and stop once the problem is solved?
 
 Use ordinary project names and remove clues about the exercise or other agents.
 Write the request as a user would. Say what to deliver and what the agent may run,
