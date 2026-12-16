@@ -116,10 +116,7 @@ and nonignored untracked files, deletions, symlinks and modes. Submodules are re
 Ignored source, generated or external inputs, and concurrent writers are not covered.
 Make required inputs visible to fingerprinting or report the missing coverage.
 
-Add `naming_audit` rows for surviving feature names raised by the design and new or
-changed identifiers with a durable responsibility. Each row needs `name`, an honest
-`description`, a `decision` explaining rename, removal or retention, and an `evidence`
-link. Do not rename unrelated symbols merely to follow a historical suggestion.
+Read new names at their callers as part of self-review. The naming reviewer owns the declaration inventory.
 
 Generate `{path, sha256}` pairs from the actual files rather than typing hashes.
 When writing the plan with Python from the skill folder, use
@@ -137,7 +134,7 @@ Do not relabel an old run as a test of changed code.
 plan directory for each feature. If planning already used a review, set `review_history`
 to that same directory before the first slice. Keep it across revisions and use its
 absolute path for `reserve --history`. For an older plan without this field, set it
-to the existing launch directory before self-review. Keep the same cycle label for unresolved work. The directory contents stay outside
+to the existing launch directory before self-review. The directory contents stay outside
 the digest so recording a launch does not change the plan the reviewer received.
 
 After settling decisions, names and execution records, compute:
@@ -154,73 +151,28 @@ are excluded from the candidate digest to avoid circular hashing.
 
 ## Record the independent review
 
-Run `ready` before launching the reviewer. Freeze the source, implementation plan
-and all linked code and evidence files, including files outside the checkout.
-Save the checker's `digest` output before launch and recompute it afterward. The
-digest includes the implementation plan and the contents of every linked code and
-evidence file. If it changed, keep the report but do not accept it for the changed plan.
+Freeze the plan and linked evidence. Follow [the launch guide](slice-review.md).
+The runner binds the plan digest, slice, source snapshot and range before launch.
+Keep the returned reply descriptor. After investigating the findings, set `review`
+to an object with `reply` (that descriptor), `triage` (a descriptor for your
+resolution notes) and `disposition` (`no-blocking-findings` only when true).
 
-Give the reviewer requirements and recorded deviations as claims to challenge,
-not prior approval. Follow [the review launch guide](slice-review.md), then investigate
-its findings through [taking-feedback](../../taking-feedback/SKILL.md). Add `review`
-only after that review actually ran and the findings were resolved. Copy `prompt`,
-`trace`, `report` and `session` from the recorded reply. The runner binds those
-files to the request, mode and revision even when there are no findings.
+Give every finding, including closed ones, one line in those notes. Prefix IDs by
+phase. Use `verified`, `withdrawn`, `rejected`, `mechanical` or `deferred` (only for
+nonblocking product questions or out-of-scope work). Explain the evidence. If two
+IDs describe one issue, cross-reference the decision. With no findings say so.
+`withdrawn` means the reviewer withdrew it. Use `verified` for a resolution the
+reviewer checked. A later focused checkpoint keeps the other role's earlier
+resolutions without claiming it reviewed new code. Final review requires both
+roles on this revision and supersedes the iterative phase. If the reviewer is mistaken, use `rejected` with evidence instead.
 
-```json
-{
-  "slice": "A",
-  "mode": "focused",
-  "launch": {"path": "/evidence/reviews/launch-0001.json", "sha256": "actual hash"},
-  "snapshot": {"root": "/source/worktree", "head": "full SHA", "tree": "content digest"},
-  "plan_digest": "digest saved before review",
-  "reviewer": "actual model and effort",
-  "session": "actual execution/session reference",
-  "disposition": "no-blocking-findings",
-  "prompt": {"path": "/review/.design-review/draft.prompt", "sha256": "actual hash"},
-  "report": {"path": "/review/design-review.md", "sha256": "actual hash"},
-  "trace": {"path": "/review/.design-review/defense.jsonl", "sha256": "actual hash"},
-  "triage": {"path": "/evidence/triage.md", "sha256": "actual hash"},
-  "execution": {"path": "/evidence/review-status.json", "sha256": "actual hash"}
-}
-```
+    iterative.N1: verified The call now identifies the owner; see checks.md:17.
+    final.D1: rejected The base has the same guarantee; see comparison.md:9.
 
-Copy `cycle` and `round` from the reserved launch into the execution JSON. Record
-`mode` as `focused`, `repair` or `full` in the review. For a `full` review use `accepted --final`
-with the last slice ID. No separate focused acceptance is needed. The execution
-JSON must include `base` equal to
-`feature_base` and `commit` equal to the clean candidate HEAD. Set `report` to the
-review checkout's `design-review.md`. Final acceptance reruns the bundled design
-checker there against that range. Keep the review checkout separate so its files
-don't alter the candidate. If commits are forbidden and the candidate isn't already
-committed, report that full review is blocked rather than reviewing an older HEAD.
-
-The execution JSON needs `status: complete`, `exit_code: 0`, the same `session`,
-and identical `before`/`after` source snapshots matching the candidate. Record actual
-runner output, not predictions. A source-only comparison misses changes to external
-linked evidence. Retain the plan digest from before and after the review as well.
-A timeout, empty report or unresolved preservation failure cannot support acceptance.
-
-In the triage file, give each finding from this conversation one line, including
-those closed in earlier rounds. Use the IDs printed by `record` (`F-1` becomes
-`F1`). Use `verified`, `rejected`, `withdrawn` or
-`mechanical` and cite the evidence. In final triage prefix the earlier reviewer's
-IDs with `iterative.` so the two reviewers can both use `F1`. For example:
-
-```text
-iterative.F1: verified The new caller uses the shared operation; see repair.diff:27.
-F1: rejected Both base and candidate reject that input; see comparison.log:9.
-```
-
-A promise to fix something is not verification. Leave unresolved items open;
-they block acceptance. With no findings, say so. Reuse this triage in the repair
-record when it also contains the required repair details.
-
-For substantive repairs, update the implementation plan and point `decision` to the
-latest pre-edit repair record; give the reviewer earlier decisions too. Run `ready`
-and save its digest before asking for a recheck. One review can cover the repair
-and the slice or whole feature if requested up front. Preserve both snapshot
-formats. Never backfill a broader scope into an earlier review.
+Keep unresolved blockers open. For substantive repairs update the plan and its
+pre-edit decision, repeat affected checks, then request review of the revised
+commit. Keep the [repair evidence](../../taking-feedback/references/repair-gate.md)
+separate. A design report does not certify execution.
 
 When only permitted mechanical fixes remain, accept the revision actually reviewed
 before making those fixes. Record and validate the cleanup in a new plan revision,

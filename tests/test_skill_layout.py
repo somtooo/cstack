@@ -50,11 +50,16 @@ class SkillLayoutTests(unittest.TestCase):
     def test_complete_collection(self):
         self.assertEqual(self.errors(), [])
 
-    def test_review_launch_allows_checks_and_preserves_the_conversation(self):
+    def test_review_launch_preserves_the_conversations_and_separates_roles(self):
         skills = Path(__file__).resolve().parents[1] / 'skills'
         guide = (skills / 'iterative-implementation/references/slice-review.md').read_text()
         self.assertIn('--mode auto --sandbox --output-format stream-json', guide)
         self.assertIn('--conversation ID', guide)
+        review = (skills / 'design-review/SKILL.md').read_text()
+        for role in ('naming', 'software-design', 'report'):
+            self.assertIn(f'references/{role}.md', review)
+        self.assertIn('both roles', review)
+        self.assertIn('verified', (skills / 'iterative-implementation/references/implementation-record.md').read_text())
         for path in (skills / 'iterative-implementation/SKILL.md',
                      skills / 'taking-feedback/references/repair-review-prompt.md',
                      skills / 'iterative-implementation/references/slice-review.md'):

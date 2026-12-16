@@ -1,0 +1,62 @@
+# Record the first reading
+
+Fill the JSON template. Keep `role`, `base`, `head` and the entire `coverage`
+inventory unchanged. Edit individual fields, not the raw text of the whole file.
+Use single-line repository anchors like `src/store.rs#L23`. In `path` describe
+the caller path and any limits. Put an anchor from the base in `before` and
+one from the candidate in `after`.
+
+## Account for the work
+
+Group all numeric coverage IDs by responsibility in `concepts`. Include tests
+with their behavior. Each object has:
+
+- `responsibility`, `units` (IDs), `sources` (definition anchors) and `caller`
+  (a distinct production call anchor). For base-only references prefix `base:`.
+  Where there is no caller give `no_caller` instead, explaining where you looked.
+- `precedent`: the closest base operation and its limits. Cite it in `sources`
+  or explain the search if none exists.
+- `obligations`: who reads, writes, copies or independently derives each fact.
+- `maintenance`: as you trace the callers, record every step or decision that
+  multiple sites implement independently. Each entry is an object with `decision`
+  (what they must each remember), `sites` (two or more distinct candidate anchors)
+  and `finding` (its own D ID, also in this concept's `concerns`). Write that
+  observation immediately, citing those sites. An established convention is
+  still work the next caller must remember. Don't leave it in `obligations` alone.
+  Use `[]` for independent work or calls to a complete operation.
+- `guards`: for every guard bypassing work give an object with `guard` (candidate
+  anchor), `skipped` (anchor in the skipped operation) and `effect`. Otherwise `[]`.
+- `check`: what another path or ordering established, including uncertainties.
+- `concerns`: array of related open D IDs, or `[]`.
+
+## Save each smell before explaining it
+
+As soon as you see a smell, add it to `findings`. Record the smallest fact
+that prompted the question. Would that fact still be true if the code worked
+perfectly for every user? Save theories about what might break for investigation.
+An observed conflict with the brief is itself a reason to ask.
+
+Think of the conversation with the author. If one answer would settle several
+examples of the same concern, cite them together. If the author could address
+one decision and leave another intact, give each its own ID. Don't file the
+same concern again under another principle. Precedent and a likely explanation
+don't erase a cost.
+
+- `id`: D1, D2, … Keep every prior ID. Don't reuse closed IDs for new concerns.
+- `status`: `problem` for an established cost or broken promise, `risk` for an
+  fragile assumption, `ambiguity` for an unsettled product decision. Only
+  prior IDs can be `resolved` or `withdrawn`; explain what changed or was false.
+- `sources`: candidate anchors. Cite the separate sites for repeated work.
+- `evidence`: one line, up to 300 characters. Start with the operation or type.
+  State the observed burden or assumption, not an unverified behavior. No prescriptions,
+  alternatives, questions or proposed names. The launcher adds the question.
+
+Record each repeated decision once, in the concept that owns it. Link the
+same ID from related concepts without copying the entry. Compare deciding a
+rule with acting on its result. Don't bundle those costs together.
+
+Read through the design principles once more. Replace each `null` in `principles`
+with the open D IDs it exposed, or `[]` if none. One concern can appear under
+several principles. `amplification` lists exactly the IDs in all `maintenance` arrays.
+Don't manufacture findings. Leave `investigations` empty.
+Stop after saving. The next turn investigates the concerns in this conversation.

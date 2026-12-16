@@ -37,7 +37,10 @@ Integrate and check the result yourself.
 
 ## 3. Let implementation improve the design
 
-Try the slice through a real caller. Is the tradeoff you accepted still worth it?
+Try the slice through a real caller. [Trace each new effect](../principle-experience-first/SKILL.md)
+back to the person or client requesting it. Can they actually take those steps
+in that order? Did you add behavior that now needs machinery of its own?
+Is the tradeoff you accepted still worth it?
 If each correction adds another exception or another place to keep state in sync,
 stop patching. Who should own the rule? [Can an existing operation enforce it?](../principle-reuse-before-you-build/SKILL.md)
 
@@ -74,7 +77,7 @@ mistake now would be expensive to undo later. One review can cover several commi
 If the user requested only part of a feature, review that part before handing it over.
 
 As lead, follow the [review guide](references/slice-review.md) for every launch.
-Keep one reviewer throughout implementation. Use [taking-feedback](../taking-feedback/SKILL.md)
+Keep one conversation per role during implementation. Use [taking-feedback](../taking-feedback/SKILL.md)
 to investigate each finding. Tell the reviewer what changed, what you disagree
 with and why. Commit verified repairs and return to that conversation for rechecks.
 Run `accepted` only on the revision actually reviewed.
@@ -87,9 +90,10 @@ that became permanent and rules several callers have to remember.
 
 Finish necessary cleanup, including tests, names, documentation and obsolete code.
 Run integration checks and `ready --final`. Start an independent **full** review
-of the entire range. Let the reviewer form a judgment before comparing earlier
-verdicts. Reconcile disagreements against the code and requirements. Return to
-this final reviewer for substantive corrections. Renew affected checks and run
+of the entire range. Start fresh naming and software design sessions in parallel.
+The launcher gives the naming reader source and the brief only after it flags
+ambiguous declarations. Reconcile disagreements against
+the code and requirements. Resume the final pair for substantive corrections. Renew affected checks and run
 `accepted --final` on the reviewed source.
 
 If only mechanical edits follow, keep that acceptance and run `ready --final` on the

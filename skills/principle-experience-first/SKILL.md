@@ -10,6 +10,12 @@ Before adding a rule, ask **what would go wrong if we left it out?** Show how
 someone gets there and what they lose. For a library or service, show the public
 call and the promise a client could no longer rely on.
 
+Walk through the actual interface in order. Who starts the operation? Can they
+still take the next step while it runs? Which clients observe the result, and
+what can each infer? A notification that something changed need not mean the
+person using this client asked it to do anything. Check what the interface sends,
+what the receiving code can know and which effects the user actually requested.
+
 A test can construct states the product never creates. Trace the setup back to a
 supported action, a public contract or a real production path. If only a fixture
 needs the exception, change the fixture, not the product. Don't keep a regression

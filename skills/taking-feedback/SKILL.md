@@ -18,7 +18,16 @@ unrelated, and a useful finding can come with a bad fix.
 
 Group examples that share a cause. Explain what should happen, what happened
 instead and why the difference matters. [Check the setup](../principle-experience-first/SKILL.md)
-before accepting a counterexample. A reviewer can invent an unsupported case too.
+before accepting a counterexample. Trace the actions in order through the real
+interface. Can this person take each step? What does each client know? A reviewer
+can invent an unsupported case too. A design question asks you to investigate,
+not to implement a particular answer.
+
+A reviewer can identify a real cost without knowing a better design. Reconsider
+the decision yourself. What would the next caller have to remember? Compare the
+simplest alternative that preserves the contract with what you built. If you
+keep the design, acknowledge the cost and explain what the trade-off buys here.
+Don't dismiss an observation just because the feature works.
 
 For a user report, [verify the behavior](../verify-behavior/SKILL.md) before editing.
 If you discover a different failure, record it separately. For a design or maintenance
@@ -100,8 +109,8 @@ and capture final evidence on that commit. Keep unrelated work out.
 
 For substantive repairs, request a [repair and preservation review](references/repair-review-prompt.md)
 on the exact revision. Return to the reviewer who raised the finding. Show the
-changes, disagreements and evidence by finding ID. Ask them to verify the repair
-and what must still work. If another review is already planned, include these
+changes, disagreements and evidence by finding ID. Ask them to inspect the repair
+and what must still work. You run the checks; design reviewers read source only. If another review is already planned, include these
 obligations up front so the same run can cover both. Only the lead agent spends
 reviews. If working alone, that responsibility is yours.
 Respect the budget. Missing permission blocks a required review; a waiver isn't a pass.

@@ -94,7 +94,6 @@ def headings(path):
 def linked_files(manifest, directory):
     links = [link for item in manifest.get("items", [])
              for link in item.get("code", []) + item.get("evidence", [])]
-    links.extend(entry.get("evidence") for entry in manifest.get("naming_audit", []))
     return {str(path): digest(path) for path in (check_link(link, directory) for link in links)}
 
 
@@ -176,165 +175,58 @@ def validate_snapshot(value):
     require(isinstance(value["tree"], str) and re.fullmatch(r"[0-9a-f]{64}", value["tree"]), "snapshot needs content digest")
 
 
-def reviewer_role(mode):
-    return 'final' if mode == 'full' else 'iterative'
+runner = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'design-review/review.py'))
 
 
-def review_reply(launch_path):
-    return launch_path.with_name(launch_path.name.replace('launch-', 'reply-'))
+def binding(manifest, directory, selected_slice):
+    return {'plan': plan_digest(manifest, directory), 'slice': selected_slice, 'snapshot': manifest['snapshot']}
 
 
-def interrupted_session(trace, incomplete):
-    with trace.open() as stream:
-        first = stream.readline()
-        try:
-            start = json.loads(first) if first else {}
-        except json.JSONDecodeError:
-            start = {}
-        session = start.get('conversation_id') if start.get('event') == 'init' else None
-        last = None
-        for line in stream:
-            if line.strip():
-                last = line
-    try:
-        end = json.loads(last) if last else {}
-        result = end.get('result', {}) if end.get('event') == 'result' else {}
-    except json.JSONDecodeError:
-        result = {}  # An interrupted stream can end halfway through a line.
-    require(result.get('status') != 'SUCCESS' or substantive(incomplete),
-            'record the completed review or explain why it is incomplete')
-    return session
-
-
-def record_reply(launch_path, trace=None, result=None, incomplete=None):
-    """Only the reviewer decides which artifacts constitute a completed review."""
-    require(re.fullmatch(r'launch-\d{4,}\.json', launch_path.name), 'expected a reserved launch')
-    launch = json.loads(launch_path.read_text())
-    require(launch['mode'] != 'challenge', 'a proposal is not an implementation review')
-    require((trace is None) != (result is None), 'provide a completion or an interrupted trace')
-    expected = launch.get('resume')
-    reply = {'launch': descriptor(launch_path)}
-    if result is not None:
-        require(not incomplete, 'cannot mark a completed review incomplete')
-        reviewer = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'design-review/review.py'))
-        mode = 'full' if launch['mode'] == 'full' else 'focused'
-        record = reviewer['read_completion'](result, launch_path, mode)
-        session = record['session']
-        reply.update(record['files'], completion=descriptor(result), findings=record['findings'],
-                     base=record['base'], commit=record['commit'])
-    else:
-        session = interrupted_session(trace, incomplete)
-        reply.update(trace=descriptor(trace), incomplete=incomplete or 'Interrupted stream')
-    reply['session'] = expected or session
-    if session and ((expected and session != expected) or session == launch.get('independent_of')):
-        reply.pop('findings', None)
-        reply.update(session=expected, wrong_session=session)
-        write_once(review_reply(launch_path), reply)
-        raise ValueError('wrong reviewer session; attempt spent, do not accept this report')
-    write_once(review_reply(launch_path), reply)
-    return reply
-
-
-def previous_replies(paths):
-    for path in paths:
-        launch = json.loads(path.read_text())
-        if launch['mode'] == 'challenge':
-            continue
-        record = review_reply(path)
-        require(record.is_file(), f'record the result of {path.name} before continuing')
-        reply = json.loads(record.read_text())
-        require(reply['launch'] == descriptor(path), 'review launch changed after reply')
-        require(digest(reply['trace']['path']) == reply['trace']['sha256'], 'review trace changed after reply')
-        for field in ('completion', 'prompt', 'report', 'draft', 'draft_trace', 'defense_prompt'):
-            if field in reply:
-                artifact(reply[field])
-        yield reviewer_role(launch['mode']), reply
-
-
-def check_resolutions(launch_path, review, base):
-    history = sorted(launch_path.parent.glob('launch-*.json'))
-    require(history and launch_path == history[-1], 'accept only the latest review')
-    replies = list(previous_replies(history))
-    role, reply = replies[-1]
-    require('completion' in reply and 'wrong_session' not in reply and reply['prompt'] == review['prompt']
-            and reply['report'] == review['report'] and reply['trace'] == review['trace']
-            and reply['session'] == review['session'], 'review must match recorded reply, session and trace')
-    require(reply['commit'] == review['snapshot']['head'] and reply['base'] == base,
-            'review completion covers a different revision')
-    # IDs belong to a conversation. A fresh final reviewer may also use F1.
-    expected = {key if owner == role else f'{owner}.{key}'
-                for owner, turn in replies if 'wrong_session' not in turn for key in turn.get('findings', [])}
-    triage = artifact(review['triage']).read_text()
-    decisions = re.findall(r'^((?:iterative\.)?F[1-9]\d*): (\S+) (.+)$', triage, re.M)
-    require(len(decisions) == len(expected) and {key for key, _, _ in decisions} == expected,
+def check_resolutions(manifest, directory, selected_slice, final):
+    review = manifest.get('review')
+    require(isinstance(review, dict), 'missing independent review')
+    history = Path(manifest['review_history']).resolve()
+    launches, _, findings = runner['records'](history)
+    require(launches and launches[-1]['mode'] == ('full' if final else 'focused'), 'wrong review scope')
+    launch = launches[-1]
+    require(launch.get('format') == runner['FORMAT'], 'review predates required design assessment')
+    require(launch['binding'] == binding(manifest, directory, selected_slice)
+            and launch['base'] == manifest['feature_base'] and launch['head'] == manifest['snapshot']['head'],
+            'stale review or wrong slice')
+    path = artifact(review.get('reply'))
+    require(path == history / f'reply-{len(launches):04d}.json', 'use latest reply from this feature')
+    turns = json.loads(path.read_text())['roles']
+    if final and 'sibling' in launch:
+        sibling = artifact(launch['sibling'])
+        require(sibling.parent == history and sibling.name < path.name, 'wrong sibling history')
+        prior = json.loads(sibling.read_text())
+        original = json.loads(artifact(prior['launch']).read_text())
+        require(all(original[field] == launch[field] for field in ('base', 'head', 'mode', 'binding', 'brief_hash', 'format')),
+                'stale sibling review')
+        turns.update({role: turn for role, turn in prior['roles'].items() if role not in turns})
+    require(not final or set(turns) == set(runner['ROLES']), 'full review needs both roles')
+    require(turns and all('findings' in turn for turn in turns.values()), 'incomplete review')
+    expected = {f'{phase}.{key}': status for (phase, role), rows in findings.items() for key, status in rows.items()}
+    triage = artifact(review.get('triage')).read_text()
+    decisions = re.findall(r'^((?:iterative|final)\.[ND][1-9]\d*): (\S+) (.+)$', triage, re.M)
+    require(len(decisions) == len(expected) and {key for key, _, _ in decisions} == set(expected),
             f'account for each finding once: {sorted(expected)}')
+    require(review.get('disposition') == 'no-blocking-findings', 'unresolved blockers')
     for key, verdict, evidence in decisions:
-        require(verdict in ('verified', 'withdrawn', 'rejected', 'mechanical') and substantive(evidence),
+        status, revision = expected[key]
+        if verdict == 'withdrawn':
+            require(status == 'withdrawn', f'{key}: reviewer has not withdrawn this finding')
+        if verdict == 'verified' and key.startswith(runner['phase'](launch['mode']) + '.'):
+            # A design-only checkpoint does not invalidate earlier naming resolutions.
+            require(status == 'resolved' and (not final or revision == launch['head']),
+                    f'{key}: not resolved by the reviewer')
+        require(verdict in ('verified', 'withdrawn', 'rejected', 'mechanical', 'deferred') and substantive(evidence),
                 f'{key}: unresolved finding or missing evidence')
-
-
-def reserve_review(directory, cycle, mode, reason, limit=None, reassessment=None, progress=None, preservation=None):
-    """One write-once record per launch, including interrupted attempts."""
-    require(cycle.strip() and reason.strip(), "identify the unresolved work and why it needs review")
-    directory.mkdir(parents=True, exist_ok=True)
-    history = sorted(directory.glob("launch-*.json"))
-    require(all(path.name == f"launch-{index:04d}.json" for index, path in enumerate(history, 1)),
-            "incomplete review launch history")
-    previous = [json.loads(path.read_text()) for path in history]
-    if previous and previous[-1].get("limit") is not None:
-        prior_limit = previous[-1]["limit"]
-        require(limit is None or limit <= prior_limit, "cannot raise a recorded review limit")
-        limit = prior_limit if limit is None else limit
-    require(limit is None or len(history) < limit, "user review limit reached")
-    cycle = cycle.strip()
-    if mode == "challenge":
-        require(not any(row["mode"] == "challenge" for row in previous),
-                "this feature already used its design challenge")
-    # Scope labels describe the work, not an entitlement to another set of reviews.
-    number = 1 if mode == 'challenge' else 1 + sum(row['mode'] != 'challenge' for row in previous)
-    require(number <= 4, "no fifth review; ask the user how to proceed")
-    record = {"cycle": cycle, "round": number, "mode": mode, "reason": reason}
-    if limit is not None:
-        record["limit"] = limit
-    if number == 3:
-        require(reassessment and substantive(reassessment), "round 3 needs a design reassessment")
-        record["reassessment"] = reassessment
-    if number == 4:
-        require(substantive(progress) and substantive(preservation),
-                "round 4 needs evidence of progress and preservation")
-        record.update(progress=progress, preservation=preservation)
-    if mode != 'challenge':
-        sessions = {role: turn['session'] for role, turn in previous_replies(history) if turn['session']}
-        role = reviewer_role(mode)
-        require(role == 'final' or not any(row['mode'] == 'full' for row in previous),
-                        'continue corrections with the final reviewer')
-        if role in sessions:
-            record['resume'] = sessions[role]
-        if role == 'final' and 'iterative' in sessions:
-            record['independent_of'] = sessions['iterative']
-    path = directory / f"launch-{len(history) + 1:04d}.json"
-    write_once(path, record)
-    return descriptor(path)
-
-
-def check_full_review(manifest, root, review, execution):
-    base = manifest.get("feature_base")
-    head = manifest["snapshot"]["head"]
-    require(base != head, "full review needs a feature commit after the base")
-    require(execution.get("base") == base and execution.get("commit") == head,
-            "full review execution must match feature base and candidate commit")
-    require(not git(root, "status", "--porcelain", "--untracked-files=all"),
-            "full review needs a clean committed candidate; isolate unrelated work")
-    report = artifact(review["report"])
-    require(report.name == "design-review.md", "use the full review checkout's design-review.md")
-    checker = Path(__file__).resolve().parents[2] / "design-review/check-design-review.py"
-    subprocess.run([sys.executable, str(checker), "--root", str(report.parent),
-                    "--commit", head, "--base", base], check=True)
 
 
 def check(manifest, path, root, stage, selected_slice, final=False):
     require(isinstance(manifest, dict), "ledger must be an object")
-    for field in ("sources", "items", "naming_audit", "evidence_runs"):
+    for field in ("sources", "items", "evidence_runs"):
         require(isinstance(manifest.get(field), list) and all(isinstance(row, dict) for row in manifest[field]), f"{field} must contain objects")
     require(isinstance(manifest.get("replanning", {}), dict), "replanning must be an object")
     require(manifest.get("version") == 1, "unsupported ledger version")
@@ -379,15 +271,8 @@ def check(manifest, path, root, stage, selected_slice, final=False):
     require(isinstance(base, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base),
             "set feature_base to the full commit SHA before the first slice")
     git(root, "merge-base", "--is-ancestor", base, manifest["snapshot"]["head"])
-    names = manifest.get("naming_audit")
-    require(isinstance(names, list) and names, "missing current naming audit")
-    seen_names = set()
-    for entry in names:
-        require(isinstance(entry.get("name"), str) and entry["name"].strip(), "missing audited name")
-        require(entry["name"].strip() not in seen_names, "duplicate naming-audit entry")
-        seen_names.add(entry["name"].strip())
-        require(substantive(entry.get("description")) and substantive(entry.get("decision")), f"incomplete naming audit: {entry['name']}")
-        check_link(entry.get("evidence"), path.parent)
+    if final:
+        runner['eligible'](root, base, manifest['snapshot']['head'])
     for run in manifest.get("evidence_runs", []):
         artifact(run.get("artifact"))
         validate_snapshot(run.get("snapshot"))
@@ -398,40 +283,8 @@ def check(manifest, path, root, stage, selected_slice, final=False):
     artifact(review.get("artifact"))
     require(review.get("snapshot") == manifest["snapshot"], "self-review is stale")
     require(review.get("candidate_digest") == candidate_digest(manifest, path.parent), "self-review decisions/evidence are stale")
-    if stage == "accepted":
-        review = manifest.get("review")
-        require(isinstance(review, dict), "missing independent review")
-        for field in ("prompt", "report", "trace"):
-            artifact(review.get(field))
-        require(review.get("snapshot") == manifest["snapshot"], "independent review is stale")
-        require(review.get("plan_digest") == plan_digest(manifest, path.parent), "review does not match current decisions/evidence")
-        require(review.get("slice") == selected_slice, "independent review covers another slice")
-        require(substantive(review.get("reviewer")) and substantive(review.get("session")), "missing reviewer identity/session")
-        require(review.get("disposition") == "no-blocking-findings", "review triage has unresolved blockers")
-        artifact(review.get("triage"))
-        execution = json.loads(artifact(review.get("execution")).read_text())
-        require(isinstance(execution, dict), "review execution must be an object")
-        require(execution.get("status") == "complete" and execution.get("exit_code") == 0
-                and execution.get("session") == review["session"]
-                and execution.get("before") == manifest["snapshot"] == execution.get("after"),
-                "review execution incomplete or mismatched")
-        if final:
-            require(review.get("mode") == "full", "final acceptance needs a full design review")
-        launch_path = artifact(review.get("launch"))
-        require(str(launch_path.resolve().parent) == manifest.get("review_history")
-                and re.fullmatch(r"launch-[0-9]{4,}[.]json", launch_path.name),
-                "use the launch from this feature's review history")
-        launch = json.loads(launch_path.read_text())
-        require(isinstance(launch, dict), "invalid review launch")
-        require(launch.get("mode") in ("focused", "repair", "full") and launch["mode"] == review.get("mode"),
-                "review mode differs from the recorded launch")
-        require(launch.get("cycle") and launch["cycle"] == execution.get("cycle")
-                and launch.get("round") == execution.get("round") in range(1, 5),
-                "review execution differs from the reserved cycle or round")
-        check_resolutions(launch_path, review, manifest.get("feature_base"))
-        if launch['mode'] == 'full':
-            require(final, 'use --final to accept a full review')
-            check_full_review(manifest, root, review, execution)
+    if stage == 'accepted':
+        check_resolutions(manifest, path.parent, selected_slice, final)
 
 
 def write_once(path, value):
@@ -459,32 +312,29 @@ def main():
     decision_script = Path(__file__).resolve().parents[2] / "taking-feedback/scripts/decision.py"
     inspect.add_argument("--decision-script", default=str(decision_script),
                          help="shared decision checker (bundled by default; explicit override wins)")
-    reserve = commands.add_parser("reserve", help="record one authorized review before launch")
-    reserve.add_argument("--history", type=Path, required=True)
-    reserve.add_argument("--cycle", required=True)
-    reserve.add_argument("--mode", choices=("challenge", "focused", "repair", "full"), required=True)
-    reserve.add_argument("--reason", required=True)
-    reserve.add_argument("--limit", type=int, help="total authorized launches for this feature")
-    reserve.add_argument("--reassessment")
-    reserve.add_argument("--progress")
-    reserve.add_argument("--preservation")
-    reply = commands.add_parser('record', help='record a completed review or interrupted attempt')
-    reply.add_argument('--launch', type=Path, required=True)
-    outcome = reply.add_mutually_exclusive_group(required=True)
-    outcome.add_argument('--result', type=Path)
-    outcome.add_argument('--trace', type=Path, help='interrupted attempt only')
-    reply.add_argument('--incomplete', help='why a successful CLI exit did not produce a usable review')
-    binding = commands.add_parser("digest")
-    binding.add_argument("manifest", type=Path)
-    binding.add_argument("--candidate", action="store_true", help="digest without self-review receipt")
+    reserve = commands.add_parser('reserve', help='reserve a planning challenge')
+    reserve.add_argument('--history', type=Path, required=True)
+    reserve.add_argument('--mode', choices=('challenge',), required=True)
+
+    reserve.add_argument('--reason', required=True)
+    reserve.add_argument('--limit', type=int)
+    reserve.add_argument('--call-limit', type=int)
+    launch = commands.add_parser('review', help='verify readiness and launch authorized reviewers')
+    launch.add_argument('manifest', type=Path)
+    launch.add_argument('--root', required=True)
+    launch.add_argument('--slice', required=True)
+    launch.add_argument('--final', action='store_true')
+    launch.add_argument('--reason', required=True)
+    launch.set_defaults(stage='ready', decision_script=str(decision_script), receipt=None)
+    runner['options'](launch)
+    digest_command = commands.add_parser("digest")
+    digest_command.add_argument("manifest", type=Path)
+    digest_command.add_argument("--candidate", action="store_true", help="digest without self-review receipt")
     arguments = parser.parse_args()
     try:
-        if arguments.command == 'record':
-            print(json.dumps(record_reply(arguments.launch, arguments.trace, arguments.result, arguments.incomplete)))
-        elif arguments.command == "reserve":
-            print(json.dumps(reserve_review(arguments.history, arguments.cycle, arguments.mode,
-                                            arguments.reason, arguments.limit, arguments.reassessment,
-                                            arguments.progress, arguments.preservation)))
+        if arguments.command == 'reserve':
+            print(json.dumps(runner['launch_review'](arguments.history, 'challenge', arguments.reason,
+                                                      limit=arguments.limit, call_limit=arguments.call_limit)))
         elif arguments.command == "init":
             sources = [descriptor(source) for source in arguments.source]
             items = [{"id": identifier, "title": title, "source": location, "owner_slice": "unassigned", "status": "pending", "summary": "", "code": [], "evidence": []}
@@ -501,7 +351,6 @@ def main():
                 "replanning": {},
                 "snapshot": None,
                 "items": items,
-                "naming_audit": [],
                 "evidence_runs": [],
                 "self_review": None,
                 "decision": None,
@@ -516,8 +365,15 @@ def main():
             if arguments.stage != "inventory":
                 decision_path = artifact(manifest.get("decision"))
                 subprocess.run([sys.executable, arguments.decision_script, "check", str(decision_path),
-                                "--root", arguments.root, "--delivery"], check=True)
+                                "--root", arguments.root, "--delivery"], check=True,
+                                                               stdout=sys.stderr if arguments.command == 'review' else None)
             check(manifest, arguments.manifest, arguments.root, arguments.stage, arguments.slice, arguments.final)
+            if arguments.command == 'review':
+                result = runner['run'](arguments, Path(manifest['review_history']),
+                                       'full' if arguments.final else 'focused', manifest['feature_base'],
+                                       manifest['snapshot']['head'], binding(manifest, arguments.manifest.parent, arguments.slice))
+                print(json.dumps(result))
+                return 0
             if arguments.receipt:
                 require(arguments.stage != 'inventory', 'inventory cannot issue a receipt')
                 write_once(arguments.receipt, {

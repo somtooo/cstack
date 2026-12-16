@@ -1,86 +1,84 @@
 # Keep a review conversation going
 
-Only the lead launches reviews. Check permission, the user's spending limit,
-`agy --help` and `agy models` first. Don't substitute a model silently. Give the
-reviewer an isolated checkout, access to history and a shell, disposable test data
-and somewhere to write evidence. Confirm they can actually run targeted checks.
+Only the lead spends reviews. Confirm permission, `agy --help`, `agy models`,
+the user's limits and room for the final pair. Use one history directory outside
+the source tree from planning through delivery. Never reset it to get another turn.
 
-## Choose the reviewer
+## Choose the scope
 
-- **Focused:** When an early decision affects later work, ask one reviewer to
-  [review the cumulative change](../../design-review/SKILL.md) in focused mode.
-  Resume that conversation for later checkpoints. Don't buy a round per commit.
-- **Repair:** For a substantive correction, include the [repair questions](../../taking-feedback/references/repair-review-prompt.md)
-  in the next review. Use `repair` only for a separate intermediate recheck.
-- **Full:** Start a new conversation for the complete feature, even if you skipped
-  intermediate reviews. Request [full design review](../../design-review/SKILL.md)
-  on a clean checkout. Resume this reviewer in `full` mode for final corrections.
-  Keep each revision's checkout and evidence separate.
+A costly decision that affects later work may deserve a focused checkpoint.
+Request `--role naming` or `--role design` if only one perspective matters.
+Don't buy a review per commit. A single-slice feature normally goes straight to
+`--final`: a fresh pair reads the whole change in parallel. A single role is never
+full acceptance. Resume each conversation for corrections within its phase.
 
-Give both reviewers the request and exclusions, original design, implementation
-plan and deviations, repository guidance, original feature base, exact candidate,
-tests, known limits and any extra questions. Explain what's intentionally unfinished.
-For the first full review, ask the reviewer to form their own judgment before
-reading earlier verdicts. Then reconcile the decisions. On follow-up, show the
-changes since the last turn and respond to each objection with evidence.
+Write a self-contained brief: user requirements, approved decisions, constraints,
+exclusions, what this revision promises and what is deferred. No conversation
+history, other verdicts, author ledger or proposal. Include design passages only
+when asked to check conformance. The runner pins the original base and candidate.
 
-## Spend a round only when it can change the decision
+## Launch
 
-Keep one `review_history` directory for the feature. A proposal challenge uses
-`--cycle proposal --mode challenge` once, before implementation. Follow the
-planning brief. It counts against the user's total, not the four code reviews.
-
-Count every substantive review attempt, including interrupted launches, across
-all slices, labels and modes. Drafting and checking the same report on unchanged
-code are one round, but can cost two CLI calls. Respect limits on both; don't
-start if you can't afford the correction. Save room for final review. After two attempts,
-return to the requirements and [rethink the disputed design](../../architect/SKILL.md).
-Before round three record what you learned with `--reassessment`. Stop after three
-if stuck. Round four needs both `--progress` and `--preservation`: what improved,
-and which check shows earlier fixes still hold? Never launch a fifth. If blocked,
-show the user what remains and recommend a way forward.
-
-After `ready`, save the plan digest. From the implementation skill directory,
-reserve immediately before launch. Add `--limit N` for a user-specified total;
-the limit persists. If reservation fails, don't launch.
+From iterative-implementation, after author verification and local commits:
 
 ```sh
-python3 scripts/check_implementation_plan.py reserve --history /evidence/reviews --cycle feature --mode focused --reason 'Check the shared operation before migrating callers'
+python3 scripts/check_implementation_plan.py review /evidence/plan.json --root /source --slice A --brief /evidence/brief.md --reason 'Check the whole feature' --final
 ```
 
-Keep the returned descriptor for `review.launch`. From the implementation skill
-folder, run the [reviewer](../../design-review/review.py) with a separate checkout
-and the brief. Pass the plan's `feature_base` as `--base` for every recorded
-review, including follow-ups. Pass `--conversation ID` for the launch's `resume` and
-`--independent-of ID` for `independent_of` when present. Use `--mode full` for
-final review. For `repair`, use focused mode with the repair questions.
+The command repeats readiness and checks the range. The software design reader
+gets a standalone clone and the brief. Its private map accounts for every changed
+operation and file. The first turn records concerns. The second investigates
+them without deciding which costs the author should accept.
+The naming reader starts with only names and declaration kinds.
+The launcher validates and saves that reading before resuming the same session
+with a clone and the brief to investigate flagged names. On later revisions it
+removes the clone for the first pass, but the session remembers earlier turns.
+Inspect unsupported files yourself. Use a clean author checkout from the start;
+isolate unrelated files rather than deleting them. Keep evidence outside the
+checkout. Both roles need `uv` for
+[the pinned parsers](../../design-review/inventory.py). The runner uses
+`agy --model gemini-4-neon-high --effort high --mode auto --sandbox --output-format stream-json`
+and adds `--conversation ID` on rechecks. Each role has a stable working directory.
+Pass `--design-reply FILE` to the software design reader only. Naming rechecks
+receive the revised inventory, never a defense of the implementation. To retry one failed reader or pursue a
+question on the **same** final revision, use `--final --role design` or `--final --role naming`.
+This costs another round. A partial reply alone cannot pass:
+the other reader must already have completed the identical range, brief and plan.
+If any of those change, request both roles again. Reviews from before the two-pass smell review still count against the budget but cannot certify the new format. Finish an
+in-progress review with its original version or, within budget, request a new pair.
 
-```sh
-python3 ../design-review/review.py --root /review --brief /evidence/brief.txt --mode focused --base BASE_SHA --request /evidence/reviews/launch-0001.json
-```
+For a standalone assessment without an implementation plan use
+[review.py](../../design-review/review.py) with `--root`, `--history`, `--base`,
+`--brief` and `--reason`. It defaults to full unless you specify one role. Use `--mode full --role design`
+for a single final design follow-up.
+It cannot certify a plan. Both routes use the same budget and report checks.
 
-The runner uses `agy --model gemini-4-neon-high --effort high --mode auto --sandbox --output-format stream-json`.
-It asks the same reviewer to defend or withdraw findings before returning the
-report. Keep both prompts and traces in the checkout's `.design-review/` folder.
-Monitor progress without imposing a default deadline. Check the exit status,
-source and plan digest. Only use the returned report, never the draft.
+## Count rounds and calls separately
 
-Record the returned `result` before reserving another round. Only a successful
-run produces this record. Keep it with its checkout; don't copy reports between runs.
+One coordinated assessment counts as one round. Reserve two calls per reader
+(four for a pair). Only attempted calls count afterward. If no
+names are flagged, the launcher skips the second naming call. Set
+`--limit` for total assessments and `--call-limit` for total authorized calls.
+Both limits persist. Reserve a planning challenge once, before implementation,
+with `python3 scripts/check_implementation_plan.py reserve --mode challenge --history /evidence/reviews --reason 'Check a costly assumption'`.
+It counts against the user's limits but not the four implementation rounds.
 
-```sh
-python3 scripts/check_implementation_plan.py record --launch /evidence/reviews/launch-0001.json --result /review/.design-review/completed.json
-```
+After two rounds, [rethink the disputed design](../../architect/SKILL.md) from the
+requirements. Record `--reassessment` for round three. Stop if the same problems
+persist. A fourth needs `--progress` and `--preservation`: what improved and how
+you know earlier fixes held. Never launch a fifth. Give the user the outstanding
+decision and evidence instead.
 
-Without findings the runner uses `draft.jsonl` and skips the second call.
-For an interrupted run, replace `--result` with `--trace PATH` to retain the
-failed stream, even if empty.
-If the second call failed before producing a session ID, use the first trace
-with `--incomplete` so the reviewer can be resumed. If the CLI reported success
-without a usable report, give the reason with `--incomplete` instead. Neither
-case counts as acceptance.
-Follow the [implementation record](implementation-record.md) to resolve findings.
+## Resolve the objections
 
-A clarification asks about existing evidence on unchanged code. Resume the same
-session, keep the exchange and respect spending limits. It cannot certify new
-work. A new assessment counts as a round, whatever you call it.
+Use each role's `concerns.md` from the reply. The launcher formats the location,
+observation and either a neutral design question or an optional naming smell flag. Don't forward CLI summaries, private audits or
+suggested fixes. Use the launch history for verdicts. The private report preserves the original
+observations, including mistakes; its `investigations` hold the counterevidence. Keep prompts, traces, replies and partial reports. An interrupted
+attempt still counts. If the launcher itself died before writing a reply,
+confirm both processes have stopped, then run `python3 ../design-review/review.py --recover /evidence/reviews`
+to retain completed turns and mark the rest interrupted. Never retry silently or accept a partial pair.
+[Investigate the claims](../../taking-feedback/SKILL.md) and verify changes yourself.
+Respond by ID with evidence, including disagreements. Use the
+[implementation record](implementation-record.md) to account for all IDs. Don't
+buy another round just to acknowledge a mechanical correction.

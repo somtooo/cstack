@@ -1,180 +1,486 @@
 #!/usr/bin/env python3
-"""Run one authorized review in a dedicated checkout, including the reviewer's self-check."""
+"""Run authorized source reviews. One reservation per revision, one conversation per role and phase."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
-import re
+import runpy
 import subprocess
 import sys
-
+from uuid import uuid4
 
 SKILL = Path(__file__).resolve().parent
+MODEL = 'gemini-4-neon-high'
+ROLES = ('naming', 'design')
+FORMAT = 'obligations'
+TWO_STAGE_DESIGN = ('reconsidered', 'survey', 'smells', FORMAT)
+TWO_STAGE_NAMING = ('investigation', 'interfaces', *TWO_STAGE_DESIGN)
+checker = runpy.run_path(str(SKILL / 'check-design-review.py'))
+require = checker['require']
 
 
-def run_turn(root, name, prompt, session=None):
-    folder = root / '.design-review'
-    command = ['agy', '--model', 'gemini-4-neon-high', '--effort', 'high',
-               '--mode', 'auto', '--sandbox', '--output-format', 'stream-json']
-    if session:
-        command.extend(['--conversation', session])
-    with (folder / f'{name}.prompt').open('x') as output:
-        output.write(prompt)
-    trace = folder / f'{name}.jsonl'
-    with trace.open('x') as output:
-        subprocess.run([*command, '-p', prompt], cwd=root, stdin=subprocess.DEVNULL,
-                       stdout=output, check=True)
-    return successful_session(trace, session)
+def git(root, *args):
+    return subprocess.check_output(['git', '--no-pager', *args], cwd=root, text=True).strip()
 
 
-def successful_session(trace, expected=None):
-    with trace.open() as stream:
-        first = json.loads(stream.readline())
-        last = None
-        for line in stream:
-            if line.strip():
-                last = line
-    session = first.get('conversation_id')
-    end = json.loads(last) if last else {}
-    result = end.get('result', {})
-    if (first.get('event') != 'init' or not session or expected and expected != session
-            or end.get('event') != 'result' or result.get('status') != 'SUCCESS'
-            or result.get('conversation_id') != session):
-        raise ValueError(f'Incomplete review or unexpected session: {trace}')
-    return session
+def clean(root, head, reviewer=False):
+    extra = ['--ignored'] if reviewer else []
+    require(git(root, 'rev-parse', 'HEAD') == head and not git(root, 'status', '--porcelain', '--untracked-files=all', *extra),
+            'need a clean committed candidate; isolate unrelated work before verification')
 
 
-def findings(path):
-    if path.is_symlink() or not path.is_file():
-        raise ValueError(f'Expected a regular report: {path}')
-    text = path.read_text()
-    ids = set(re.findall(r'^#{2,4}[ \t]+F-?([1-9]\d*)\b', text, re.M))
-    if not ids and not re.search(r'^No findings\.$', text, re.M):
-        raise ValueError(f'Expected F-number headings or No findings. in {path}')
-    return ids
+def eligible(root, base, head):
+    clean(root, head)
+    require(base != head, 'review needs a feature commit after the base')
+    git(root, 'merge-base', '--is-ancestor', base, head)
+
+
+def save(path, value):
+    with path.open('x') as output:
+        json.dump(value, output, indent=2)
 
 
 def evidence(path):
-    if path.is_symlink() or not path.is_file() or not path.stat().st_size:
-        raise ValueError(f'Missing or invalid review artifact: {path}')
+    require(path.is_file() and not path.is_symlink(), f'missing or unsafe evidence: {path}')
     return {'path': str(path.resolve()), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
-def completion(root, mode, base, commit, request):
-    folder = root / '.design-review'
-    draft, report = folder / 'draft.md', root / 'design-review.md'
-    trace = folder / 'draft.jsonl'
-    session = successful_session(trace)
-    ids = findings(draft)
-    if ids != findings(report):
-        raise ValueError('Account for every draft finding by ID')
-    files = {'draft': draft, 'report': report, 'draft_trace': trace, 'prompt': folder / 'draft.prompt'}
-    if ids:
-        defense = folder / 'defense.jsonl'
-        successful_session(defense, session)
-        if defense.read_bytes() == trace.read_bytes():
-            raise ValueError('Defense must not replay the draft trace')
-        files.update(trace=defense, defense_prompt=folder / 'defense.prompt')
+def phase(mode):
+    return 'final' if mode == 'full' else 'iterative'
+
+
+def records(directory):
+    sessions, findings, history = {}, {}, []
+    for index, path in enumerate(sorted(directory.glob('launch-*.json')), 1):
+        require(path.name == f'launch-{index:04d}.json', 'incomplete launch history')
+        request = json.loads(path.read_text())
+        history.append(request)
+        if request['mode'] == 'challenge':
+            continue
+        result = path.with_name(f'reply-{index:04d}.json')
+        require(result.exists(), 'unfinished launch: recover it before spending again')
+        reply = json.loads(result.read_text())
+        require(reply['launch'] == evidence(path) and set(reply['roles']) == set(request['roles']), 'mismatched launch')
+        for role, turn in reply['roles'].items():
+            key = (phase(request['mode']), role)
+            folder = directory / path.stem / role
+            for name, item in turn['files'].items():
+                require(item == evidence(folder / name), f'changed {role} evidence: {name}')
+            session = turn.get('session')
+            if session:
+                require(sessions.get(key, session) == session and all(k == key or s != session for k, s in sessions.items()),
+                        'wrong or shared session')
+                sessions[key] = session
+            if 'findings' in turn:
+                required = {'prompt', 'trace.jsonl', 'report.json'}
+                if request.get('format') in ('observations', *TWO_STAGE_NAMING):
+                    required.add('concerns.md')
+                if role == 'naming' and request.get('format') in TWO_STAGE_NAMING:
+                    required.add('blind.json')
+                    blind = json.loads((folder / 'blind.json').read_text())
+                    if any(row.get('finding') for row in blind['audit']):
+                        required.update(('investigate.prompt', 'investigate.jsonl', 'investigation.json'))
+                        require(trace_session(folder / 'investigate.jsonl', True) == session, 'wrong investigation session')
+                if role == 'design' and request.get('format') in TWO_STAGE_DESIGN:
+                    required.update(('draft.json', 'reconsider.prompt', 'reconsider.jsonl'))
+                    require(trace_session(folder / 'reconsider.jsonl', True) == session, 'wrong design recheck session')
+                require(session and set(turn['files']) == required, 'incomplete evidence')
+                require(trace_session(folder / 'trace.jsonl', True) == session, 'wrong trace session')
+                report = json.loads((folder / 'report.json').read_text())
+                rows = report['findings']
+                if role == 'design' and request.get('format') in ('smells', FORMAT):
+                    rows = list(checker['published_rows'](report, request['prior'][role]))
+                require(report['role'] == role and report['base'] == request['base'] and report['head'] == request['head']
+                        and sorted(row['id'] for row in rows) == turn['findings'], 'swapped report')
+                findings[key] = {item['id']: (item['status'], report['head']) for item in rows}
+        if request.get('format') in TWO_STAGE_NAMING:
+            # A clean naming pass or failed draft can leave a reserved call unused.
+            request['calls'] = len(request['roles']) + int('investigate.jsonl' in reply['roles'].get('naming', {}).get('files', {}))
+            if request['format'] in TWO_STAGE_DESIGN:
+                request['calls'] += int('reconsider.jsonl' in reply['roles'].get('design', {}).get('files', {}))
+    return history, sessions, findings
+
+
+def budget(history, mode, count, limit, call_limit, reassessment, progress, preservation):
+    record = {'mode': mode, 'calls': count}
+    for field, new, spent, needed in [('limit', limit, len(history), 1),
+                                      ('call_limit', call_limit, sum(item['calls'] for item in history), count)]:
+        previous = history[-1].get(field) if history else None
+        if previous is not None:
+            require(new is None or new <= previous, f'cannot raise {field}')
+            new = previous if new is None else new
+        if new is not None:
+            require(spent + needed <= new, f'user {field} reached')
+            record[field] = new
+    if mode == 'challenge':
+        require(not history, 'challenge must precede implementation and can run only once')
+        return record
+    number = 1 + sum(item['mode'] != 'challenge' for item in history)
+    require(number <= 4, 'no fifth review; ask the user')
+    require(mode == 'full' or not any(item['mode'] == 'full' for item in history), 'continue with final reviewers')
+    record['round'] = number
+    if number == 3:
+        require(checker['meaningful'](reassessment), 'round three needs reassessment')
+        record['reassessment'] = reassessment
+    if number == 4:
+        require(checker['meaningful'](progress) and checker['meaningful'](preservation), 'show progress and preservation')
+        record.update(progress=progress, preservation=preservation)
+    return record
+
+
+def trace_session(path, complete):
+    with path.open() as stream:
+        first = json.loads(stream.readline())
+        session = first.get('conversation_id')
+        require(first.get('event') == 'init' and isinstance(session, str) and session, 'missing init')
+        if complete:
+            last_line = '{}'
+            for line in stream:
+                if line.strip():
+                    last_line = line
+            last = json.loads(last_line)
+            result = last.get('result', {})
+            require(last.get('event') == 'result' and result.get('status') == 'SUCCESS'
+                    and result.get('conversation_id') == session, 'incomplete or mismatched result')
+        return session
+
+
+def preserve(path):
+    path.rename(path.with_name(f'{path.name}-retained-{uuid4().hex}'))
+
+
+def prepare(root, checkout, head):
+    if checkout.exists():
+        require((checkout / '.git').is_dir() and not checkout.is_symlink(), 'not a standalone checkout')
+        try:
+            clean(checkout, git(checkout, 'rev-parse', 'HEAD'), reviewer=True)
+        except ValueError:
+            preserve(checkout)
+    if not checkout.exists():
+        git(root, 'clone', '-q', '--local', '--no-checkout', '--no-tags', str(root), str(checkout))
+        git(checkout, 'remote', 'remove', 'origin')
     else:
-        if report.read_bytes() != draft.read_bytes():
-            raise ValueError('Unchallenged report differs from the draft')
-        files['trace'] = trace
-    return dict(mode=mode, base=base, commit=commit, request=request, session=session,
-                findings=sorted(f'F{number}' for number in ids),
-                files={name: evidence(path) for name, path in files.items()})
+        git(checkout, 'fetch', '--quiet', '--no-tags', str(root), head)
+    git(checkout, 'checkout', '-q', '--detach', head)
+    clean(checkout, head, reviewer=True)
 
 
-def read_completion(path, request, mode):
-    if path.name != 'completed.json' or path.parent.name != '.design-review' or path.is_symlink():
-        raise ValueError('Expected the runner’s .design-review/completed.json')
-    saved = json.loads(path.read_text())
-    actual = completion(path.parent.parent, mode, saved['base'], saved['commit'], evidence(request))
-    if saved != actual:
-        raise ValueError('Review evidence, mode or request does not match completion')
-    return actual
-
-
-def review(root, brief, mode, session=None, independent_of=None):
-    folder = root / '.design-review'
-    draft = folder / 'draft.md'
-    final = root / 'design-review.md'
-    if folder.is_symlink() or any(p.exists() or p.is_symlink() for p in (draft, final, folder / 'completed.json')):
-        raise ValueError('Use a separate checkout without a previous review')
+def prepare_names(folder):
+    # The previous source checkout must not be present during the next blind pass.
+    require(not folder.is_symlink(), 'unsafe naming directory')
+    source = folder / 'source'
+    cache = folder.with_name(folder.name + '-source')
+    if source.is_dir() and not source.is_symlink() and not cache.exists():
+        source.rename(cache)
+    if folder.exists() and any(folder.iterdir()):
+        preserve(folder)
     folder.mkdir(exist_ok=True)
-    prompt = (f'Read {SKILL / "SKILL.md"}. Perform a {mode} review.\n{brief}\n\n'
-              'Write the complete report to .design-review/draft.md. Stop after the draft. '
-              'Use ### F1 etc. only for open findings. Record closed IDs as bullets outside '
-              'Findings. If none remain, put No findings. alone under ## Findings. '
-              'A separate turn will challenge any findings before delivery. For full review, '
-              'complete the working records and run check-design-review.py with --draft, '
-              '--root, --commit and --base. Fix validation errors before stopping.')
-    session = run_turn(root, 'draft', prompt, session)
-    if session == independent_of:
-        raise ValueError('Expected an independent reviewer')
-    ids = findings(draft)
-    original = draft.read_bytes()
-    if final.exists() or final.is_symlink():
-        raise ValueError('Unexpected final report before delivery')
-    if ids:
-        challenge = (SKILL / 'references/defend-review.md').read_text()
-        run_turn(root, 'defense', challenge + '\nThe draft is .design-review/draft.md. Preserve it. '
-                 'Write the complete corrected report to design-review.md. Keep every ID as a '
-                 'finding heading, even if withdrawn. Keep the same limits. For full reviews, '
-                 'update the working records and run the final checker.', session)
-        if draft.read_bytes() != original or findings(final) != ids:
-            raise ValueError('Draft changed or findings added or lost during correction')
+
+
+def valid_session(request, role, session):
+    expected = request['resume'].get(role)
+    return session == expected if expected else session not in request['used']
+
+
+def invoke(checkout, prompt, trace, session=None):
+    command = ['agy', '--model', MODEL, '--effort', 'high', '--mode', 'auto', '--sandbox', '--output-format', 'stream-json']
+    if session:
+        command.extend(['--conversation', session])
+    with trace.open('x') as output, trace.with_suffix('.stderr').open('x') as errors:
+        return subprocess.run([*command, '-p', prompt.read_text()], cwd=checkout,
+                              stdin=subprocess.DEVNULL, stdout=output, stderr=errors)
+
+
+def investigate_names(checkout, folder, request, report, session, brief):
+    flagged = [row for row in report['audit'] if row.get('finding')]
+    if not flagged:
+        return
+    source = checkout / 'source'
+    cache = checkout.with_name(checkout.name + '-source')
+    prepare(Path(request['root']), cache, request['head'])
+    cache.rename(source)
+    output = checkout / 'investigation.json'
+    save(output, [{field: row[field] for field in ('id', 'symbol', 'anchor')} for row in flagged])
+    prompt = folder / 'investigate.prompt'
+    prompt.write_text((SKILL / 'references/investigate-names.md').read_text() +
+                      f'\nComplete investigation.json in your current directory. Base: {request["base"]}. '
+                      f'Candidate: {request["head"]}. Feature brief:\n{brief}')
+    trace = folder / 'investigate.jsonl'
+    process = invoke(checkout, prompt, trace, session)
+    require(process.returncode == 0, f'investigation exited {process.returncode}')
+    require(trace_session(trace, True) == session, 'wrong investigation session')
+    require(set(checkout.iterdir()) == {source, output}, 'unexpected files during naming investigation')
+    clean(source, request['head'], reviewer=True)
+    evidence(output)
+    result = output.rename(folder / 'investigation.json')
+    checker['check_investigation'](json.loads(result.read_text()), report, source)
+
+
+def reconsider(checkout, folder, request, report, session):
+    draft = report.rename(folder / 'draft.json')
+    clean(checkout, request['head'], reviewer=True)
+    data = json.loads(draft.read_text())
+    checker['check_survey'](data, request, checkout)
+    frozen = evidence(draft)
+    save(report, data)
+    prompt = folder / 'reconsider.prompt'
+    prompt.write_text((SKILL / 'references/reconsider.md').read_text() +
+                      f'\nRevise only {report.name} in this checkout. Prior published IDs: {request["prior"]["design"]}.')
+    trace = folder / 'reconsider.jsonl'
+    process = invoke(checkout, prompt, trace, session)
+    require(process.returncode == 0, f'design recheck exited {process.returncode}')
+    require(trace_session(trace, True) == session, 'wrong design recheck session')
+    require(frozen == evidence(draft), 'design draft changed')
+    evidence(report)
+    checker['check_continuity'](data, json.loads(report.read_text()))
+
+
+def run_role(directory, launch, request, role, brief):
+    checkout = directory / f"{phase(request['mode'])}-{role}"
+    folder = directory / launch.stem / role
+    trace = folder / 'trace.jsonl'
+    turn = {}
+    report = checkout / f'.{launch.stem}-{role}.json'
+    try:
+        process = invoke(checkout, folder / 'prompt', trace, request['resume'].get(role))
+        session = trace_session(trace, False)
+        require(valid_session(request, role, session), 'unexpected conversation')
+        turn['session'] = session
+        require(process.returncode == 0, f'agy exited {process.returncode}')
+        trace_session(trace, True)
+        evidence(report)
+        if role == 'design' and request['format'] in TWO_STAGE_DESIGN:
+            reconsider(checkout, folder, request, report, session)
+        draft = report.rename(folder / 'incomplete.json')
+        data = json.loads(draft.read_text())
+        if role == 'naming':
+            require(not any(checkout.iterdir()), 'unexpected files in naming directory')
+            checker['attach_locations'](data, request)
+            save(folder / 'blind.json', data)
+        else:
+            clean(checkout, request['head'], reviewer=True)
+        ids = checker['check'](data, request, role, checkout)
+        if role == 'design':
+            ids = sorted(row['id'] for row in checker['published_rows'](data, request['prior'][role]))
+        if role == 'naming':
+            frozen = evidence(folder / 'blind.json')
+            investigate_names(checkout, folder, request, data, session, brief)
+            require(frozen == evidence(folder / 'blind.json'), 'blind verdict changed')
+            draft.write_text(json.dumps(data, indent=2))
+        (folder / 'concerns.md').write_text(checker['render_findings'](data, Path(request['root'])))
+        draft.rename(folder / 'report.json')
+        turn['findings'] = ids
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.CalledProcessError) as error:
+        turn['error'] = str(error)
+        investigation = checkout / 'investigation.json'
+        if role == 'naming' and investigation.is_file() and not investigation.is_symlink():
+            investigation.rename(folder / 'investigation.json')
+        if report.is_file() and not report.is_symlink():
+            report.rename(folder / 'incomplete.json')
+    turn['files'] = {name: evidence(folder / name) for name in ('prompt', 'trace.jsonl', 'report.json', 'incomplete.json', 'concerns.md',
+                         'draft.json', 'reconsider.prompt', 'reconsider.jsonl',
+                         'blind.json', 'investigate.prompt', 'investigate.jsonl', 'investigation.json')
+                     if (folder / name).exists()}
+    save(folder / 'turn.json', turn)
+    return turn
+
+
+def recover(directory):
+    """Seal a killed launch without relabeling an unfinished stream as a review."""
+    directory = directory.resolve()
+    launches = sorted(directory.glob('launch-*.json'))
+    require(launches, 'no launch to recover')
+    launch = launches[-1]
+    request = json.loads(launch.read_text())
+    reply = launch.with_name(launch.name.replace('launch-', 'reply-'))
+    require(request['mode'] != 'challenge' and not reply.exists(), 'no pending review')
+    turns = {}
+    for role in request['roles']:
+        folder = directory / launch.stem / role
+        saved = folder / 'turn.json'
+        if saved.exists():
+            turns[role] = json.loads(saved.read_text())
+            continue
+        checkout = directory / f"{phase(request['mode'])}-{role}"
+        draft = checkout / f'.{launch.stem}-{role}.json'
+        if draft.is_file() and not draft.is_symlink():
+            draft.rename(folder / 'incomplete.json')
+        investigation = checkout / 'investigation.json'
+        if role == 'naming' and investigation.is_file() and not investigation.is_symlink():
+            investigation.rename(folder / 'investigation.json')
+        trace = folder / 'trace.jsonl'
+        turn = {'error': 'interrupted', 'files': {p.name: evidence(p) for p in folder.iterdir() if p.is_file()}}
+        try:
+            session = trace_session(trace, False)
+        except (OSError, ValueError, AttributeError):
+            session = None
+        if session and valid_session(request, role, session):
+            turn['session'] = session
+        turns[role] = turn
+    finish(launch, turns)
+
+
+def finish(launch, turns):
+    if len(turns) == 2 and turns['design'].get('session') and turns['design']['session'] == turns['naming'].get('session'):
+        for turn in turns.values():
+            turn.pop('findings', None)
+            turn.pop('session')
+            turn['error'] = 'shared conversation'
+    reply = launch.with_name(launch.name.replace('launch-', 'reply-'))
+    save(reply, {'launch': evidence(launch), 'roles': turns,
+                 'partial': len(turns) < 2 or any('error' in turn for turn in turns.values())})
+    return reply
+
+
+def reviewer_input(request, r, filename, brief, responses):
+    base, head, mode = request['base'], request['head'], request['mode']
+    references = SKILL / 'references'
+    if r == 'naming':
+        rows = [{field: row[field] for field in ('id', 'kind', 'symbol')}
+                for row in request['inventory']['symbols']]
+        template = dict(role=r, audit=rows, findings=[])
+        prompt = (f'Read and fill only {filename} in the current directory. No other files or searches. '
+                  f'Keep every prior ID: {request["prior"][r]}. Return after writing valid JSON.\n'
+                  + (references / 'naming.md').read_text())
     else:
-        with final.open('xb') as output:
-            output.write(original)
-    return session
+        template = dict(role=r, base=base, head=head, path='', before='', after='', findings=[],
+                        coverage=request['inventory']['coverage'], concepts=[],
+                                                principles=dict.fromkeys(checker['PRINCIPLES']), investigations={})
+        prompt = (f'You are the software design reviewer. First turn: record design smells as you read. Do not decide whether to accept them. Scope: {mode}. Follow the bundled instructions. '
+                  f'Read source only in this checkout. No builds, tests, edits except filling {filename}, or delegation. '
+                  f'Use git diff {base} {head}. Return only after writing valid JSON to {filename}. '
+                  f'Feature brief:\n{brief}')
+        guides = [references / 'software-design.md', references / 'report.md',
+                  SKILL.parent / 'principle-experience-first/SKILL.md', references / 'design-principles.md']
+        prompt += '\nBundled instructions:\n' + '\n'.join(path.read_text() for path in guides)
+        prompt += f'\nKeep every prior ID: {request["prior"][r]}. Do not implement, propose or test fixes.'
+        if request['resume'].get(r):
+            prompt += ('\nOn recheck, inspect the changes and consequences of each repair. A promise is not a fix. '
+                       'Reopen settled issues only for new evidence, a regression or changed requirements. '
+                       'The patch and its tests do not establish new requirements. Prior published IDs for '
+                       f'the next turn: {request["prior"][r]}.')
+        if r in (responses or {}):
+            prompt += '\nAuthor reply:\n' + responses[r]
+        return template, prompt + '\nComplete only the first reading now. No recommendations. Return only a completion acknowledgment.'
+    prompt += ('\nYou point out design smells. For every finding write only an observation in evidence: '
+               'one line, at most 300 characters including spaces. Start with the relevant name or operation. '
+               'State what is unclear or costly, then stop. No recommendations, alternatives or questions. '
+               'The launcher formats the reply. Check the length before finishing.')
+    return template, prompt
+
+
+def launch_review(directory, mode, reason, *, root=None, base=None, head=None, brief=None, role=None,
+                  binding=None, limit=None, call_limit=None, reassessment=None, progress=None, preservation=None,
+                  responses=None):
+    directory = directory.resolve()
+    require(reason.strip(), 'give a reason')
+    history, sessions, previous = records(directory)
+    roles = [role] if role else list(ROLES)
+    require(not role or role in ROLES, 'invalid role')
+    calls = 1 if mode == 'challenge' else 2 * len(roles)
+    request = budget(history, mode, calls, limit, call_limit,
+                     reassessment, progress, preservation)
+    request['reason'] = reason
+    launch = directory / f'launch-{len(history)+1:04d}.json'
+    if mode == 'challenge':
+        directory.mkdir(parents=True, exist_ok=True)
+        save(launch, request)
+        return evidence(launch)
+    root = root.resolve()
+    require(directory != root and root not in directory.parents, 'store history outside source')
+    require(brief.strip() and all(item.get('base', base) == base for item in history), 'missing brief or changed base')
+    eligible(root, base, head)
+    request['brief_hash'] = hashlib.sha256(brief.encode()).hexdigest()
+    if role and mode == 'full':
+        require(history and history[-1]['mode'] == 'full', 'start final review with both roles')
+        sibling = next(r for r in ROLES if r != role)
+        for index in range(len(history), 0, -1):
+            old = history[index - 1]
+            require(old.get('format') == FORMAT and old['mode'] == 'full' and old['head'] == head and old['binding'] == binding
+                    and old['brief_hash'] == request['brief_hash'], 'changed final candidate or brief; review both roles')
+            if sibling in old['roles']:
+                reply = directory / f'reply-{index:04d}.json'
+                require('findings' in json.loads(reply.read_text())['roles'][sibling], 'other role must complete first')
+                request['sibling'] = evidence(reply)
+                break
+        require('sibling' in request, 'missing final sibling')
+    models = subprocess.check_output(['agy', 'models'], text=True)
+    require(any(line.split()[:1] == [MODEL] for line in models.splitlines()), 'Neon High unavailable')
+    resume = {r: sessions[phase(mode), r] for r in roles if (phase(mode), r) in sessions}
+    require(set(responses or {}) <= set(resume), 'send replies only to their original reviewer')
+    request.update(format=FORMAT, root=str(root), base=base, head=head, roles=roles,
+                   resume=resume, used=list(sessions.values()), binding=binding,
+                   prior={r: sorted(previous.get((phase(mode), r), {})) for r in roles})
+    if 'naming' in roles:
+        require('naming' not in (responses or {}), 'naming rechecks only receive the new inventory')
+    request['inventory'] = json.loads(subprocess.check_output([
+        'uv', 'run', '--script', str(SKILL / 'inventory.py'), str(root), base, head]))
+    directory.mkdir(parents=True, exist_ok=True)
+    for r in roles:
+        checkout = directory / f'{phase(mode)}-{r}'
+        if r == 'naming':
+            prepare_names(checkout)
+        else:
+            prepare(root, checkout, head)
+    staging = directory / launch.stem
+    if staging.exists():
+        preserve(staging)
+    for r in roles:
+        folder = directory / launch.stem / r
+        folder.mkdir(parents=True)
+        filename = f'.{launch.stem}-{r}.json'
+        template, prompt = reviewer_input(request, r, filename, brief, responses)
+        save(directory / f'{phase(mode)}-{r}' / filename, template)
+        (folder / 'prompt').write_text(prompt)
+    clean(root, head)
+    save(launch, request)
+    with ThreadPoolExecutor(max_workers=len(roles)) as pool:
+        turns = dict(zip(roles, pool.map(lambda r: run_role(directory, launch, request, r, brief), roles)))
+    reply = finish(launch, turns)
+    errors = {r: t['error'] for r, t in turns.items() if 'error' in t}
+    require(not errors, f'{errors}; see {reply}')
+    clean(root, head)
+    return evidence(reply)
+
+
+def options(parser):
+    parser.add_argument('--brief', type=Path, required=True)
+    parser.add_argument('--role', choices=ROLES, help='focused assessment or same-revision final follow-up; omit for both')
+    parser.add_argument('--design-reply', type=Path)
+    for field in ('reassessment', 'progress', 'preservation'):
+        parser.add_argument('--' + field)
+    parser.add_argument('--limit', type=int)
+    parser.add_argument('--call-limit', type=int)
+
+
+def run(args, directory, mode, base, head, binding=None):
+    replies = {'design': args.design_reply.read_text()} if args.design_reply else {}
+    return launch_review(directory, mode, args.reason, root=Path(args.root), base=base, head=head,
+                         brief=args.brief.read_text(), role=args.role, binding=binding, responses=replies,
+                         limit=args.limit, call_limit=args.call_limit, reassessment=args.reassessment,
+                         progress=args.progress, preservation=args.preservation)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    if len(sys.argv) > 1 and sys.argv[1].split('=')[0] == '--recover':
+        parser.add_argument('--recover', type=Path, required=True)
+        try:
+            recover(parser.parse_args().recover)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            sys.exit(f'BLOCKED: {error}')
+        sys.exit(0)
+    options(parser)
     parser.add_argument('--root', type=Path, required=True)
-    parser.add_argument('--brief', type=Path, required=True)
-    parser.add_argument('--mode', choices=('focused', 'full'), required=True)
-    parser.add_argument('--request', type=Path, help='bind the completed review to this request file')
-    parser.add_argument('--conversation')
-    parser.add_argument('--independent-of')
-    parser.add_argument('--base', help='original feature base, required for full or recorded reviews')
+    parser.add_argument('--base', required=True)
+    parser.add_argument('--history', type=Path, required=True)
+    parser.add_argument('--mode', choices=('full', 'focused'), help='defaults to focused for a single role, otherwise full')
+    parser.add_argument('--reason', required=True)
     args = parser.parse_args()
-    if args.conversation and args.conversation == args.independent_of:
-        parser.error('cannot resume the reviewer you must be independent of')
-    if (args.mode == 'full' or args.request) and not args.base:
-        parser.error('full or recorded review needs --base')
     try:
-        root = args.root.resolve()
-        head = subprocess.check_output(['git', '--no-pager', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-        if subprocess.check_output(['git', '--no-pager', 'status', '--porcelain', '--untracked-files=no'], cwd=root):
-            raise ValueError('Review checkout has tracked changes')
-        request = evidence(args.request) if args.request else None
-        brief = args.brief.read_text() + f'\nCandidate: {head}'
-        if args.base:
-            args.base = subprocess.check_output(['git', '--no-pager', 'rev-parse', '--verify',
-                                                 '--end-of-options', f'{args.base}^{{commit}}'],
-                                                cwd=root, text=True).strip()
-            subprocess.run(['git', '--no-pager', 'merge-base', '--is-ancestor', args.base, head], cwd=root, check=True)
-            if args.mode == 'full' and args.base == head:
-                raise ValueError('Full review needs a feature commit after the base')
-            brief += f'\nBase: {args.base}'
-        session = review(root, brief, args.mode, args.conversation, args.independent_of)
-        if args.mode == 'full':
-            try:
-                subprocess.run([sys.executable, str(SKILL / 'check-design-review.py'), '--root', str(root),
-                                '--commit', head, '--base', args.base], check=True)
-            except subprocess.CalledProcessError:
-                (root / 'design-review.md').rename(root / '.design-review/invalid-report.md')
-                raise
-        if subprocess.check_output(['git', '--no-pager', 'rev-parse', 'HEAD'], cwd=root, text=True).strip() != head:
-            raise ValueError('Review checkout changed commits')
-        subprocess.run(['git', '--no-pager', 'diff', '--quiet', 'HEAD'], cwd=root, check=True)
-        record = completion(root, args.mode, args.base, head, request)
-        result = root / '.design-review/completed.json'
-        with result.open('x') as output:
-            json.dump(record, output, indent=2)
-        print(json.dumps(dict(session=session, result=str(result), report=str(root / 'design-review.md'))))
-    except subprocess.CalledProcessError as error:
-        sys.exit(f'BLOCKED: {error.cmd[0]} exited {error.returncode}; keep the traces and do not use the draft')
-    except (ValueError, OSError) as error:
+        base = git(args.root, 'rev-parse', '--verify', '--end-of-options', args.base + '^{commit}')
+        mode = args.mode or ('focused' if args.role else 'full')
+        print(json.dumps(run(args, args.history, mode, base, git(args.root, 'rev-parse', 'HEAD'))))
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
         sys.exit(f'BLOCKED: {error}')

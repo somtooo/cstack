@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SPEC = importlib.util.spec_from_file_location("implementation_plan", Path(__file__).with_name("check_implementation_plan.py"))
@@ -39,7 +40,6 @@ class PlanGateTests(unittest.TestCase):
             "completed_slices": [],
             "snapshot": gate.snapshot(self.root),
             "items": [{"id": identifier, "title": title, "source": location, "owner_slice": "A", "status": "implemented", "summary": "One complete operation owns this responsibility.", "code": [f"[operation]({self.root / 'source.rs'}#L1)"], "evidence": [f"[inspection]({self.proof}#L1)"]} for identifier, title, location in gate.headings(self.design)],
-            "naming_audit": [{"name": "operation", "description": "Completes one owned state transition.", "decision": "Retain the name for the complete operation.", "evidence": f"[definition]({self.root / 'source.rs'}#L1)"}],
         }
         self.manifest['feature_base'] = self.manifest['snapshot']['head']
         self.manifest["evidence_runs"] = [{"artifact": gate.descriptor(self.proof), "snapshot": self.manifest["snapshot"]}]
@@ -59,244 +59,80 @@ class PlanGateTests(unittest.TestCase):
     def rejected(self, message):
         return self.assertRaisesRegex(ValueError, message)
 
-    def reply(self, launch, session='fixture-session-identifier', report=None, interrupted=False):
-        path = Path(launch['path'])
-        trace = path.with_suffix('.jsonl')
-        events = [{'event': 'init', 'conversation_id': session}]
-        if interrupted:
-            trace.write_text(json.dumps(events[0]))
-            return gate.record_reply(path, trace=trace)
-        events.append({'event': 'result', 'result': {'conversation_id': session, 'status': 'SUCCESS'}})
-        root = report.parent if report else path.with_suffix('')
-        folder = root / '.design-review'
-        folder.mkdir(parents=True, exist_ok=True)
-        final = root / 'design-review.md'
-        text = report.read_text() if report else 'No findings.\n'
-        final.write_text(text)
-        (folder / 'draft.md').write_text(text)
-        (folder / 'draft.prompt').write_text('Review the fixture')
-        (folder / 'draft.jsonl').write_text(''.join(json.dumps(event) + '\n' for event in events))
-        if '### F' in text:
-            events.insert(1, {'event': 'step_update'})
-            (folder / 'defense.jsonl').write_text(''.join(json.dumps(event) + '\n' for event in events))
-            (folder / 'defense.prompt').write_text('Defend the findings')
-        reviewer = runpy.run_path(str(Path(gate.__file__).resolve().parents[2] / 'design-review/review.py'))
-        mode = 'full' if json.loads(path.read_text())['mode'] == 'full' else 'focused'
-        result = folder / 'completed.json'
-        record = reviewer['completion'](root, mode, self.manifest.get('feature_base'),
-                                        self.manifest['snapshot']['head'], launch)
-        result.write_text(json.dumps(record))
-        return gate.record_reply(path, result=result)
+    def test_final_readiness_rejects_untracked_plans_before_review(self):
+        self.commit_feature()
+        for number in range(5):
+            (self.root / f'plan{number}.md').write_text('not part of the feature')
+        self.capture()
+        for stage in ('ready', 'accepted'):
+            with self.rejected('clean committed candidate'):
+                gate.check(self.manifest, self.manifest_path, self.root, stage, 'A', True)
+        self.assertEqual(len(list(self.root.glob('plan*.md'))), 5)
 
-    def record_review(self, mode="focused", report=None):
-        launch = gate.reserve_review(self.proof.parent / 'reviews', 'orders', mode, 'Inspect the change')
-        reply = self.reply(launch, report=report)
-        triage = self.proof.parent / 'triage.md'
-        triage.write_text('F1: verified Both callers now use the same operation.\n' if report else 'No findings.\n')
-        execution = self.proof.parent / "execution.json"
-        execution.write_text(json.dumps({"cycle": "orders", "round": 1, "base": self.manifest.get("feature_base"), "commit": self.manifest["snapshot"]["head"], "status": "complete", "exit_code": 0, "session": "fixture-session-identifier", "before": self.manifest["snapshot"], "after": self.manifest["snapshot"]}))
-        self.manifest["review"] = {
-            "mode": mode, "launch": launch,
-            "execution": gate.descriptor(execution),
-            "snapshot": self.manifest["snapshot"], "plan_digest": gate.plan_digest(self.manifest, self.manifest_path.parent), "slice": "A",
-            "prompt": reply["prompt"], "report": reply['report'], "trace": reply['trace'], "triage": gate.descriptor(triage),
-            "reviewer": "Independent fixture reviewer", "session": "fixture-session-identifier", "disposition": "no-blocking-findings",
-        }
-
-    def test_review_budget_survives_changes_of_scope(self):
-        directory = self.proof.parent / "reviews"
-        self.reply(gate.reserve_review(directory, "orders", "focused", "Review slice A"))
-        self.reply(gate.reserve_review(directory, "orders", "repair", "Review repair in slice B"))
-        with self.rejected("user review limit"):
-            gate.reserve_review(directory, "another", "full", "Verify combined change", limit=2)
-        with self.rejected("reassessment"):
-            gate.reserve_review(directory, "renamed", "full", "Review again")
-        self.reply(gate.reserve_review(directory, "orders", "repair", "Check new owner",
-                                      reassessment="Callers bypassed the previous operation"))
-        with self.rejected("progress and preservation"):
-            gate.reserve_review(directory, "orders", "full", "Review again", progress="Other paths pass")
-        gate.reserve_review(directory, "orders", "full", "Verify final integration",
-                            progress="All supported callers now pass", preservation="Existing tests still pass")
-        with self.rejected("no fifth"):
-            gate.reserve_review(directory, "another", "focused", "Review one more time")
-
-    def test_challenge_uses_one_launch_but_cannot_accept_code(self):
-        directory = self.proof.parent / "reviews"
-        challenge = gate.reserve_review(directory, "proposal", "challenge", "Check ownership", limit=2)
-        with self.rejected("already used"):
-            gate.reserve_review(directory, "renamed", "challenge", "Try again")
-        self.record_review()
-        self.manifest["review"].update(mode="challenge", launch=challenge)
-        with self.rejected("review mode"):
-            self.check("accepted")
-        with self.rejected("user review limit"):
-            gate.reserve_review(directory, "integration", "full", "Final review")
-
-    def test_resume_keeps_total_budget_across_cycles(self):
-        directory = self.proof.parent / "reviews"
-        self.reply(gate.reserve_review(directory, "orders", "focused", "Check order entry", limit=2))
-        gate.reserve_review(directory, "orders", "repair", "Check repair")
-        with self.rejected("user review limit"):
-            gate.reserve_review(directory, "integration", "full", "Final review")
-        with self.rejected("cannot raise"):
-            gate.reserve_review(directory, "integration", "full", "Final review", limit=3)
-
-    def test_interruption_preserves_session_and_wrong_session_spends_attempt(self):
-        directory = self.proof.parent / 'reviews'
-        first = gate.reserve_review(directory, 'slice', 'focused', 'Check ownership')
-        with self.rejected('record the result'):
-            gate.reserve_review(directory, 'slice', 'repair', 'Check repair')
-        self.reply(first, interrupted=True)
-        second = gate.reserve_review(directory, 'slice', 'repair', 'Check repair')
-        with self.rejected('wrong reviewer session'):
-            self.reply(second, 'different-session')
-        third = gate.reserve_review(directory, 'renamed', 'focused', 'Check again', reassessment='Check the shared operation instead')
-        record = json.loads(Path(third['path']).read_text())
-        self.assertEqual((record['round'], record['resume']), (3, 'fixture-session-identifier'))
-
-    def test_successful_exit_without_report_is_not_an_acceptance(self):
-        directory = self.proof.parent / 'reviews'
-        launch = gate.reserve_review(directory, 'slice', 'focused', 'Check ownership')
-        path = Path(launch['path'])
-        self.proof.write_text('   ')
-        with self.rejected('F-number'):
-            self.reply(launch, report=self.proof)
-        trace = self.proof.parent / '.design-review/draft.jsonl'
-        with self.rejected('completed review'):
-            gate.record_reply(path, trace)
-        reply = gate.record_reply(path, trace, incomplete='The reviewer produced an empty report')
-        self.assertNotIn('report', reply)
-        next_launch = gate.reserve_review(directory, 'slice', 'focused', 'Finish review')
-        self.assertEqual(json.loads(Path(next_launch['path']).read_text())['resume'], reply['session'])
-
-    def test_empty_stream_still_spends_a_round(self):
-        directory = self.proof.parent / 'reviews'
-        first = gate.reserve_review(directory, 'slice', 'focused', 'Check ownership')
-        trace = directory / 'empty.jsonl'
-        trace.touch()
-        gate.record_reply(Path(first['path']), trace)
-        second = gate.reserve_review(directory, 'slice', 'focused', 'Retry')
-        self.assertEqual(json.loads(Path(second['path']).read_text())['round'], 2)
-
-    def test_final_reviewer_is_independent_then_resumes(self):
-        directory = self.proof.parent / 'reviews'
-        self.reply(gate.reserve_review(directory, 'slice', 'focused', 'Check ownership'))
-        with self.rejected('wrong reviewer session'):
-            self.proof.write_text('### F1 Wrong reviewer\n')
-            self.reply(gate.reserve_review(directory, 'final', 'full', 'Check all'), report=self.proof)
-        third = gate.reserve_review(directory, 'final', 'full', 'Check all', reassessment='Verify the whole feature from scratch')
-        reply = self.reply(third, 'independent-session')
-        triage = directory / 'triage.md'
-        triage.write_text('No findings.\n')
-        gate.check_resolutions(Path(third['path']), dict(reply, snapshot=self.manifest['snapshot'],
-                                                       triage=gate.descriptor(triage)), self.manifest['feature_base'])
-        evidence = dict(progress='Removed the duplicate writes', preservation='All other callers pass')
-        with self.rejected('final reviewer'):
-            gate.reserve_review(directory, 'final', 'repair', 'Check fixes', **evidence)
-        fourth = gate.reserve_review(directory, 'final', 'full', 'Check fixes', **evidence)
-        self.assertEqual(json.loads(Path(fourth['path']).read_text())['resume'], 'independent-session')
-
-    def test_copied_clean_report_cannot_replace_an_interrupted_defense(self):
-        directory = self.proof.parent / 'reviews'
-        launch = gate.reserve_review(directory, 'slice', 'focused', 'Check names')
-        self.proof.write_text('### F1 Missing owner\n')
-        reply = self.reply(launch, report=self.proof)
-        path = Path(launch['path'])
-        gate.review_reply(path).unlink()
-        result = Path(reply['completion']['path'])
-        copy = directory / 'copy'
-        copy.mkdir()
-        (copy / 'design-review.md').write_text('No findings.\n')
-        with self.rejected('completed.json'):
-            gate.record_reply(path, result=copy / 'design-review.md')
-        defense = Path(reply['trace']['path'])
-        defense.write_bytes(Path(reply['draft_trace']['path']).read_bytes())
-        with self.rejected('replay the draft'):
-            gate.record_reply(path, result=result)
-        defense.write_text('')
-        with self.rejected('Expecting value'):
-            gate.record_reply(path, result=result)
-        self.assertFalse(gate.review_reply(path).exists())
-
-    def test_clean_completion_is_bound_to_its_request_and_output(self):
-        launch = gate.reserve_review(self.proof.parent / 'reviews', 'slice', 'focused', 'Check names')
-        reply = self.reply(launch)
-        result = Path(reply['completion']['path'])
-        other = gate.reserve_review(self.proof.parent / 'other', 'slice', 'focused', 'Check names')
-        with self.rejected('does not match completion'):
-            gate.record_reply(Path(other['path']), result=result)
-        Path(reply['report']['path']).write_text('Changed\nNo findings.\n')
-        with self.rejected('differs from the draft'):
-            gate.record_reply(Path(other['path']), result=result)
-
-    def test_clean_final_report_does_not_erase_earlier_findings(self):
-        directory = self.proof.parent / 'reviews'
-        self.proof.write_text('### F-1: Misleading operation\n')
-        self.reply(gate.reserve_review(directory, 'slice', 'focused', 'Check names'), report=self.proof)
-        launch = gate.reserve_review(directory, 'final', 'full', 'Check all')
-        reply = self.reply(launch, 'final-reviewer-session')
-        path = Path(launch['path'])
-        triage = directory / 'triage.md'
-        for text in ('No blockers.', 'iterative.F1: open Author agreed to rename it.'):
-            triage.write_text(text)
-            with self.rejected('account for each|unresolved'):
-                gate.check_resolutions(path, dict(reply, snapshot=self.manifest["snapshot"], triage=gate.descriptor(triage)), self.manifest['feature_base'])
-        triage.write_text('iterative.F1: verified Checked revised call sites in the diff.')
-        gate.check_resolutions(path, dict(reply, snapshot=self.manifest["snapshot"], triage=gate.descriptor(triage)), self.manifest['feature_base'])
-
-    def test_reply_must_match_trace_and_report(self):
-        self.record_review()
-        review = self.manifest['review']
-        for field in ('trace', 'report'):
-            original = review[field]
-            review[field] = gate.descriptor(self.proof)
-            with self.rejected('match recorded reply'):
-                self.check('accepted')
-            review[field] = original
-        Path(review['trace']['path']).write_text('changed')
-        review['trace'] = gate.descriptor(review['trace']['path'])
-        with self.rejected('trace changed'):
-            self.check('accepted')
-
-    def test_cannot_use_a_different_features_review_history(self):
-        self.record_review()
-        self.manifest["review"]["launch"] = gate.reserve_review(
-            self.proof.parent / "other", "orders", "focused", "Other project")
-        with self.rejected("this feature's review history"):
-            self.check("accepted")
-
-    def test_focused_review_cannot_satisfy_final_acceptance(self):
-        self.record_review()
-        self.check("accepted")
-        with self.rejected("full design review"):
-            gate.check(self.manifest, self.manifest_path, self.root, "accepted", "A", final=True)
-        self.manifest["review"]["mode"] = "full"
-        with self.rejected("recorded launch"):
-            gate.check(self.manifest, self.manifest_path, self.root, "accepted", "A", final=True)
-
-    def test_final_acceptance_runs_bundled_checker_on_pinned_range(self):
-        fixture = Path(__file__).resolve().parents[2] / "design-review/test_check_design_review.py"
-        spec = importlib.util.spec_from_file_location("review_fixture", fixture)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        review = module.DesignReviewGateTests()
-        review.setUp()
-        self.addCleanup(review.doCleanups)
-        base, commit = review.git_feature()
-        root = self.proof.parent / "candidate"
-        subprocess.run(["git", "clone", "-q", str(review.root), str(root)], check=True)
-        snapshot = gate.snapshot(root)
-        self.manifest.update(feature_base=base, snapshot=snapshot, declared_slices=["A"])
-        self.manifest["evidence_runs"][0]["snapshot"] = snapshot
-        for item in self.manifest["items"]:
-            item["code"] = [f"[helper]({root / 'src/helper.txt'}#L1)"]
-        self.manifest["naming_audit"][0]["evidence"] = self.manifest["items"][0]["code"][0]
+    def capture(self):
+        self.manifest['snapshot'] = gate.snapshot(self.root)
+        self.manifest['evidence_runs'][0]['snapshot'] = self.manifest['snapshot']
         self.seal()
-        self.record_review("full", review.final_path)
-        gate.check(self.manifest, self.manifest_path, root, "accepted", "A", final=True)
-        review.project_path.unlink()
-        with self.assertRaises(subprocess.CalledProcessError):
-            gate.check(self.manifest, self.manifest_path, root, "accepted", "A", final=True)
+
+    def commit_feature(self):
+        (self.root/'source.rs').write_text('fn operation() { println!("done"); }\n')
+        subprocess.run(['git','-c','core.hooksPath=/dev/null','commit','-qam','Feature'],
+                       cwd=self.root, check=True, env={**os.environ,'GIT_EDITOR':'true'})
+        self.capture()
+
+    def record_review(self, mode='focused'):
+        self.commit_feature()
+        fixture = Path(gate.__file__).resolve().parents[2]/'design-review/test_review.py'
+        with patch.dict(os.environ, runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)):
+            result = gate.runner['launch_review'](Path(self.manifest['review_history']), mode, 'Review',
+                root=self.root, base=self.manifest['feature_base'], head=self.manifest['snapshot']['head'],
+                brief='Complete the operation', binding=gate.binding(self.manifest, self.proof.parent, 'A'))
+        self.manifest['review'] = dict(reply=result, triage=gate.descriptor(self.proof), disposition='no-blocking-findings')
+
+    def test_focused_design_checkpoint_retains_prior_naming_resolution(self):
+        fixture = Path(gate.__file__).resolve().parents[2]/'design-review/test_review.py'
+        env = runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)
+        notes = self.proof.parent / 'triage.md'
+        notes.write_text('iterative.N1: verified The call now identifies the owner.')
+        for index, (role, selected, flags) in enumerate([
+                ('naming', 'A', {'ISSUE':'naming'}), ('naming', 'A', {'RESOLVE':'naming'}), ('design', 'B', {})]):
+            if selected == 'B':
+                self.previous()
+                self.manifest['completed_slices'] = ['A']
+            (self.root/'source.rs').write_text(f'fn operation{index}() {{}}')
+            subprocess.run(['git','-c','core.hooksPath=/dev/null','commit','-qam','Slice'],
+                           cwd=self.root, check=True, env={**os.environ, 'GIT_EDITOR':'true'})
+            self.capture()
+            with patch.dict(os.environ, {**env, **flags}):
+                reply = gate.runner['launch_review'](Path(self.manifest['review_history']), 'focused', 'Review',
+                    root=self.root, base=self.manifest['feature_base'], head=self.manifest['snapshot']['head'],
+                    brief='Complete the operation', role=role, reassessment='Check the caller independently',
+                    binding=gate.binding(self.manifest, self.proof.parent, selected))
+            self.manifest['review'] = dict(reply=reply, triage=gate.descriptor(notes), disposition='no-blocking-findings')
+            if index == 0:
+                with self.rejected('not resolved'):
+                    self.check('accepted', selected)
+            else:
+                self.check('accepted', selected)
+
+    def test_cannot_accept_focused_as_full(self):
+        self.record_review()
+        with self.rejected('wrong review scope'):
+            gate.check(self.manifest, self.manifest_path, self.root, 'accepted', 'A', True)
+
+    def test_old_pair_does_not_certify_interface_review(self):
+        with patch.dict(gate.runner['launch_review'].__globals__, FORMAT='investigation'):
+            self.record_review('full')
+        with self.rejected('predates required design assessment'):
+            gate.check(self.manifest, self.manifest_path, self.root, 'accepted', 'A', True)
+
+    def test_full_pair_bound_to_exact_plan_and_slice(self):
+        self.record_review('full')
+        gate.check(self.manifest, self.manifest_path, self.root, 'accepted', 'A', True)
+        self.manifest['items'][0]['summary'] = 'Changed after review and re-sealed.'
+        self.seal()
+        with self.rejected('stale review'):
+            gate.check(self.manifest, self.manifest_path, self.root, 'accepted', 'A', True)
 
     def test_ready_requires_pinned_base(self):
         for base in (None, 'HEAD'):
@@ -398,10 +234,6 @@ class PlanGateTests(unittest.TestCase):
         with self.rejected("invalid line range"):
             self.check()
         self.manifest["items"][0]["code"] = [f"[good]({self.root / 'source.rs'}#L1)"]
-        self.manifest["naming_audit"] = []
-        with self.rejected("naming audit"):
-            self.check()
-        self.manifest["naming_audit"] = [{"name": "operation", "description": "Completes one owned operation.", "decision": "Retain the accurate operation name.", "evidence": f"[source]({self.root / 'source.rs'}#L1)"}]
         self.manifest["self_review"]["snapshot"] = {}
         with self.rejected("self-review is stale"):
             self.check()
@@ -450,7 +282,7 @@ class PlanGateTests(unittest.TestCase):
     def test_naming_evidence_and_self_review_bind_decisions(self):
         proof = self.proof.parent / "names.md"
         proof.write_text("Independent naming evidence before review.\n")
-        self.manifest["naming_audit"][0]["evidence"] = f"[names]({proof}#L1)"
+        self.manifest["items"][0]["evidence"].append(f"[names]({proof}#L1)")
         self.seal()
         source_before = gate.snapshot(self.root)
         ledger_before = json.dumps(self.manifest, sort_keys=True)
@@ -503,17 +335,14 @@ class PlanGateTests(unittest.TestCase):
         self.assertTrue(gate.substantive("Entity<Workspace> when count < 1 and max > 0"))
         for marker in ("TODO", "TBD", "placeholder", "<fill this field>"):
             self.assertFalse(gate.substantive(marker))
-        for field in ("items", "naming_audit", "evidence_runs", "sources"):
+        for field in ("items", "evidence_runs", "sources"):
             original = self.manifest[field]
             self.manifest[field] = [None]
             with self.rejected("must contain objects"):
                 self.check()
             self.manifest[field] = original
-        self.manifest["naming_audit"][0]["name"] = "   "
-        with self.rejected("missing audited name"):
-            self.check()
 
-    def test_cli_checks_decision_and_binds_it_to_self_review(self):
+    def prepare_decision(self):
         bundled_decision = Path(__file__).resolve().parents[2] / "taking-feedback/scripts/decision.py"
         decision_script = Path(os.environ.get("DECISION_SCRIPT", str(bundled_decision)))
         spec = importlib.util.spec_from_file_location("shared_decision", decision_script)
@@ -533,6 +362,32 @@ class PlanGateTests(unittest.TestCase):
         self.manifest["decision"] = gate.descriptor(receipt)
         self.seal()
         self.manifest_path.write_text(json.dumps(self.manifest))
+        return decision_script, receipt, decision
+
+    def test_review_cli_retries_only_failed_final_role_and_binds_triage(self):
+        self.prepare_decision()
+        self.commit_feature()
+        self.manifest_path.write_text(json.dumps(self.manifest))
+        fixture = Path(gate.__file__).resolve().parents[2]/'design-review/test_review.py'
+        env = {**os.environ, **runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)}
+        cli = [sys.executable, '-B', gate.__file__]
+        common = [str(self.manifest_path), '--root', str(self.root), '--slice', 'A', '--final']
+        launch = cli + ['review', *common, '--brief', str(self.design), '--reason', 'Verify', '--call-limit', '4']
+        failed = subprocess.run(launch, env={**env, 'FAIL':'design'}, capture_output=True, text=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn('agy exited', failed.stderr)
+        reply = subprocess.run(launch + ['--role', 'design'], env={**env, 'ISSUE':'design'}, capture_output=True, text=True)
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        triage = self.proof.parent / 'triage.md'
+        for verdict, allowed in [('verified', False), ('withdrawn', False), ('rejected', True)]:
+            triage.write_text(f'final.D1: {verdict} The cited call already owns this operation.')
+            self.manifest['review'] = dict(reply=json.loads(reply.stdout), triage=gate.descriptor(triage), disposition='no-blocking-findings')
+            self.manifest_path.write_text(json.dumps(self.manifest))
+            result = subprocess.run(cli + ['check', *common, '--stage', 'accepted'], capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, allowed, result.stderr)
+
+    def test_cli_checks_decision_and_binds_it_to_self_review(self):
+        decision_script, receipt, decision = self.prepare_decision()
         command = [sys.executable, "-B", str(Path(gate.__file__)), "check", str(self.manifest_path),
                    "--root", str(self.root), "--slice", "A"]
         result = subprocess.run(command, capture_output=True, text=True,

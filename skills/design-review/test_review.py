@@ -1,120 +1,298 @@
 import json
 import os
-import sys
 from pathlib import Path
+import runpy
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
-import review
+runner = runpy.run_path(str(Path(__file__).with_name('review.py')))
 
 
-class LauncherTests(unittest.TestCase):
-    def test_reject_invalid_launches_before_spending_and_resolve_base(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            def git(*args):
-                return subprocess.check_output(['git', '--no-pager', *args], cwd=root, text=True,
-                                               env=dict(os.environ, GIT_EDITOR='true')).strip()
-
-            git('init', '-q')
-            brief = root / 'brief.txt'
-            brief.write_text('Check ownership')
-            git('add', brief)
-            git('-c', 'user.email=test@example.invalid', '-c', 'user.name=Fixture',
-                '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Fixture')
-            launcher = root / 'agy'
-            launcher.write_text('''#!/usr/bin/env python3
+def fake_cli(folder):
+    cli = folder / 'agy'
+    cli.write_text('''#!/usr/bin/env python3
+import json, os, sys
 from pathlib import Path
-Path('.design-review/draft.md').write_text('## Findings\\nNo findings.\\n## Prior findings\\n- F1: resolved')
-print('{"event":"init","conversation_id":"reviewer"}')
-print('{"event":"result","result":{"status":"SUCCESS","conversation_id":"reviewer"}}')
+if sys.argv[1] == 'models':
+    print('gemini-4-neon-high')
+    sys.exit()
+root = Path.cwd()
+investigation = root / 'investigation.json'
+if investigation.exists():
+    assert sys.argv[sys.argv.index('--conversation')+1] == root.name
+    assert (root/'source/.git').is_dir() and not (root/'blind.json').exists()
+    rows = json.loads(investigation.read_text())
+    for row in rows:
+        row.update(sources=[row['anchor']], no_caller='No caller in this fixture.', evidence='Private ownership details.', smell=not bool(os.getenv('CLEAR')))
+    investigation.write_text(json.dumps([] if os.getenv('OMIT') else rows))
+    if os.getenv('STRAY'):
+        (root/'extra').touch()
+    session = 'other' if os.getenv('SWAP') else root.name
+    print(json.dumps(dict(event='init', conversation_id=session)))
+    print(json.dumps(dict(event='result', result=dict(status='SUCCESS', conversation_id=session))))
+    sys.exit()
+file = next(root.glob('.launch-*.json'))
+report = json.loads(file.read_text())
+role = report['role']
+if role == 'naming':
+    assert list(root.iterdir()) == [file]
+    assert set(report) == {'role','audit','findings'}
+    assert all(set(row) == {'id','kind','symbol'} for row in report['audit'])
+    assert 'git diff' not in sys.argv[-1] and 'Complete an operation' not in sys.argv[-1]
+session = root.name
+if '--conversation' in sys.argv:
+    assert sys.argv[sys.argv.index('--conversation')+1] == session
+if os.getenv('SHARED'):
+    session = 'shared'
+if os.getenv('DIRTY') == role:
+    (root/'.git/info/exclude').write_text('ignored.bin')
+    (root/'ignored.bin').write_text('residue')
+if os.getenv('SWAP_SECOND') and 'Assess the design' in sys.argv[-1]:
+    session = 'other'
+if os.getenv('WRONG') == role:
+    session = 'wrong'
+print(json.dumps(dict(event='init', conversation_id=session)))
+if os.getenv('FAIL') == role:
+    sys.exit(1)
+report.update(path='The caller now logs completion.', before='source.rs#L1', after='source.rs#L1')
+for row in report.get('audit', []):
+    row.update(verdict='clear', assessment='Defines the named operation '+row['symbol'])
+if os.getenv('ISSUE') == role:
+    if role == 'naming':
+        report['audit'][0].update(verdict='ambiguity', finding='N1')
+    report['findings'] = [dict(id=role[0].upper()+'1', status='ambiguity',
+        evidence='The caller repeats this rule.')]
+if os.getenv('RESOLVE') == role:
+    report['findings'] = [dict(id=role[0].upper()+'1', status='resolved',
+        evidence='The responsibility is now clear at the call.')]
+if role == 'design':
+    if 'Assess the design' in sys.argv[-1]:
+        assert '--conversation' in sys.argv and report['concepts']
+        if os.getenv('FAIL_SECOND'):
+            sys.exit(2)
+        report['investigations'] = {item['id']:dict(sources=['source.rs#L1'], evidence='The caller still repeats the rule.') for item in report['findings']}
+        if os.getenv('MISTAKE'):
+            report['investigations']['D1']['mistake'] = dict(premise='The caller repeats', contradiction='The caller delegates the entire check.')
+    concerns = [item['id'] for item in report['findings'] if item['status']=='ambiguity']
+    report['principles'] = {key: concerns if key=='scope' else [] for key in report['principles']}
+    report['concepts'] = [dict(responsibility='The caller owns completion.', obligations='One caller logs completion.',
+        maintenance=[], check='Other paths are unchanged.', sources=['source.rs#L1'], no_caller='This fixture has no callers.', units=[unit['id'] for unit in report['coverage']],
+        guards=[], precedent='The base logs nothing.',
+        concerns=concerns)]
+    for finding in report['findings']:
+        finding['sources'] = ['source.rs#L1']
+else:
+    for field in ('before','after','path'):
+        report.pop(field)
+file.write_text(json.dumps(report))
+print(json.dumps(dict(event='result', result=dict(status='SUCCESS', conversation_id=session))))
 ''')
-            launcher.chmod(0o755)
-
-            def launch(*args):
-                return subprocess.run([sys.executable, review.__file__, '--root', root, '--brief', brief,
-                                       '--mode', 'focused', '--request', brief, *args], capture_output=True,
-                                      env=dict(os.environ, PATH=directory + os.pathsep + os.environ['PATH']))
-
-            self.assertNotEqual(launch().returncode, 0)
-            self.assertNotEqual(launch('--base', 'missing').returncode, 0)
-            self.assertNotEqual(launch('--base', 'HEAD', '--conversation', 'a', '--independent-of', 'a').returncode, 0)
-            brief.write_text('Uncommitted change')
-            self.assertNotEqual(launch('--base', 'HEAD').returncode, 0)
-            self.assertFalse((root / '.design-review').exists())
-            brief.write_text('Check ownership')
-            run = launch('--base', 'HEAD', '--conversation', 'reviewer')
-            self.assertEqual(run.returncode, 0, run.stderr)
-            result = json.loads((root / '.design-review/completed.json').read_text())
-            self.assertEqual(result['base'], git('rev-parse', 'HEAD'))
-            self.assertEqual(result['findings'], [])
-            self.assertFalse((root / '.design-review/defense.jsonl').exists())
+    cli.chmod(0o755)
+    return {'PATH': str(folder) + os.pathsep + os.environ['PATH']}
 
 
-class ReviewTests(unittest.TestCase):
+class RunnerTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.draft = '### F1 Missing owner\n'
-        self.final = '### F1 Withdrawn: the caller already owns cleanup.\n'
-        self.sessions = ['reviewer', 'reviewer']
-        self.calls = []
-        process = patch.object(review.subprocess, 'run', side_effect=self.turn)
-        process.start()
-        self.addCleanup(process.stop)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        parent = Path(temp.name)
+        env = patch.dict(os.environ, fake_cli(parent))
+        env.start()
+        self.addCleanup(env.stop)
+        self.root = parent / 'repo'
+        self.root.mkdir()
+        self.history = parent / 'reviews'
+        self.git = lambda *args: runner['git'](self.root, *args)
+        self.git('init', '-q')
+        self.git('config', 'user.email', 'test@example.invalid')
+        self.git('config', 'user.name', 'Test')
+        self.base = self.commit('fn operation() {}')
+        self.head = self.commit('fn changed() {}')
 
-    def turn(self, command, cwd, stdin, stdout, check):
-        self.calls.append(command)
-        self.assertEqual(cwd, self.root)
-        self.assertTrue(check)
-        self.assertEqual(stdin, subprocess.DEVNULL)
-        session = self.sessions.pop(0)
-        stdout.write(json.dumps(dict(event='init', conversation_id=session)) + '\n')
-        if len(self.calls) == 1:
-            (cwd / '.design-review/draft.md').write_text(self.draft)
-        elif self.final is None:
-            raise subprocess.CalledProcessError(1, command)
-        else:
-            (cwd / 'design-review.md').write_text(self.final)
-        stdout.write(json.dumps(dict(event='result', result=dict(conversation_id=session, status='SUCCESS'))) + '\n')
+    def commit(self, text):
+        (self.root / 'source.rs').write_text(text)
+        self.git('add', 'source.rs')
+        subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'fixture'],
+                       cwd=self.root, check=True, env={**os.environ, 'GIT_EDITOR':'true'})
+        return self.git('rev-parse', 'HEAD')
 
-    def test_finding_is_challenged_once_in_same_session(self):
-        self.assertEqual(review.review(self.root, 'Check ownership', 'focused'), 'reviewer')
-        first, second = self.calls
-        self.assertNotIn('--conversation', first)
-        self.assertEqual(second[second.index('--conversation') + 1], 'reviewer')
-        self.assertIn('Defend each finding', second[-1])
-        self.assertEqual((self.root / '.design-review/draft.md').read_text(), self.draft)
-        self.assertEqual((self.root / 'design-review.md').read_text(), self.final)
+    def launch(self, mode='full', **options):
+        return runner['launch_review'](self.history, mode, 'Review ownership', root=self.root,
+            base=self.base, head=self.head, brief='Complete an operation', **options)
 
-    def test_no_findings_uses_only_one_turn(self):
-        self.draft = 'No findings.\n'
-        review.review(self.root, 'Verify correction', 'focused', session='reviewer')
-        self.assertEqual(len(self.calls), 1)
-        self.assertIn('--conversation', self.calls[0])
-        self.assertEqual((self.root / 'design-review.md').read_text(), self.draft)
+    def test_pair_resume_and_fresh_final(self):
+        self.launch('focused', role='design')
+        self.launch()
+        self.head = self.commit('fn corrected() {}')
+        self.launch(reassessment='Reconsider the original owner', responses={'design':'Revised ownership'})
+        history, sessions, _ = runner['records'](self.history)
+        self.assertEqual(len(sessions), 3)
+        self.assertEqual(history[-1]['resume'], {'naming':'final-naming', 'design':'final-design'})
+        self.assertIn('consequences of each repair', (self.history/'launch-0003/design/prompt').read_text())
+        self.assertNotIn('Revised ownership', (self.history/'launch-0003/naming/prompt').read_text())
+        self.assertEqual(history[-1]['head'], self.head)
 
-    def test_failed_correction_does_not_deliver_draft(self):
-        self.final = None
-        with self.assertRaises(subprocess.CalledProcessError):
-            review.review(self.root, 'Review', 'full')
-        self.assertFalse((self.root / 'design-review.md').exists())
+    def test_interrupted_sibling_survives_and_wrong_session_rejected(self):
+        with patch.dict(os.environ, FAIL='design'), self.assertRaisesRegex(ValueError, 'exited'):
+            self.launch()
+        _, sessions, findings = runner['records'](self.history)
+        self.assertEqual(len(sessions), 2)
+        self.assertEqual(set(findings), {('final','naming')})
+        with patch.dict(os.environ, WRONG='design'), self.assertRaisesRegex(ValueError, 'unexpected conversation'):
+            self.launch()
+        self.assertEqual(len(runner['records'](self.history)[0]), 2)
 
-    def test_different_session_rejected(self):
-        self.sessions[1] = 'another'
-        with self.assertRaisesRegex(ValueError, 'unexpected session'):
-            review.review(self.root, 'Review', 'focused')
+    def test_dirty_clone_retained_and_replaced(self):
+        with patch.dict(os.environ, DIRTY='design'), self.assertRaisesRegex(ValueError, 'clean committed'):
+            self.launch()
+        self.assertTrue((self.history/'launch-0001/design/draft.json').is_file())
+        self.launch(role='design')
+        self.assertEqual(len(list(self.history.glob('final-design-retained-*/ignored.bin'))), 1)
+        self.assertFalse((self.history/'final-design/ignored.bin').exists())
 
-    def test_finding_cannot_disappear(self):
-        self.final = 'No findings.\n'
-        with self.assertRaisesRegex(ValueError, 'added or lost'):
-            review.review(self.root, 'Review', 'focused')
+    def test_name_inventory_only_and_locations_restored(self):
+        with patch.dict(os.environ, ISSUE='naming'):
+            self.launch('focused', role='naming')
+        report = json.loads((self.history/'launch-0001/naming/report.json').read_text())
+        self.assertEqual(report['findings'][0]['sources'], ['source.rs#L1'])
+        self.assertEqual(report['head'], self.head)
+        note = self.history/'launch-0001/naming/concerns.md'
+        self.assertEqual(note.read_text(), f'N1 · [source.rs#L1]({self.root}/source.rs#L1)\n\nThe caller repeats this rule. I think there\'s a design smell here.\n')
+        note.write_text('Replace the implementation.')
+        with self.assertRaisesRegex(ValueError, 'changed naming evidence'):
+            runner['records'](self.history)
+        note.write_text(runner['checker']['render_findings'](report, self.root))
+        with self.assertRaisesRegex(ValueError, 'only receive'):
+            self.launch('focused', role='naming', responses={'naming':'Here is the implementation'})
 
-    def test_no_overwriting_existing_review(self):
-        (self.root / 'design-review.md').write_text('Previous review')
-        with self.assertRaisesRegex(ValueError, 'separate checkout'):
-            review.review(self.root, 'Review', 'full')
-        self.assertFalse(self.calls)
+    def test_actual_calls_and_private_verdict(self):
+        self.launch(call_limit=5)
+        self.assertFalse((self.history/'launch-0001/naming/investigate.jsonl').exists())
+        with patch.dict(os.environ, ISSUE='naming', CLEAR='1'):
+            self.launch(role='naming')
+        self.assertEqual([r['calls'] for r in runner['records'](self.history)[0]], [3, 2])
+        folder = self.history/'launch-0002/naming'
+        self.assertTrue((folder/'concerns.md').read_text().endswith('The caller repeats this rule.\n'))
+        (folder/'blind.json').write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'changed naming evidence'):
+            runner['records'](self.history)
+
+    def test_investigation_rejects_stray_output(self):
+        with patch.dict(os.environ, ISSUE='naming', STRAY='1'), self.assertRaisesRegex(ValueError, 'unexpected files'):
+            self.launch('focused', role='naming')
+        self.assertFalse(runner['records'](self.history)[2])
+
+    def test_failed_investigation_is_not_a_review(self):
+        for flag, message in [('SWAP', 'wrong investigation session'), ('OMIT', 'uninvestigated')]:
+            with patch.dict(os.environ, ISSUE='naming', **{flag:'1'}), self.assertRaisesRegex(ValueError, message):
+                self.launch('focused', role='naming')
+            history, sessions, findings = runner['records'](self.history)
+            self.assertEqual(history[-1]['calls'], 2)
+            self.assertEqual(sessions['iterative','naming'], 'iterative-naming')
+            self.assertFalse(findings)
+
+    def test_recovery_preserves_original_session(self):
+        self.launch()
+        with patch.dict(os.environ, WRONG='design'), self.assertRaisesRegex(ValueError, 'unexpected'):
+            self.launch()
+        (self.history/'reply-0002.json').unlink()
+        (self.history/'launch-0002/design/turn.json').unlink()
+        import sys
+        command = [sys.executable, str(Path(__file__).with_name('review.py')), '--recover='+str(self.history)]
+        subprocess.run(command, check=True)
+        self.assertIn('BLOCKED:', subprocess.run(command, capture_output=True, text=True).stderr)
+        self.assertEqual(runner['records'](self.history)[1]['final','design'], 'final-design')
+
+    def test_standalone_partial_and_shared_sessions(self):
+        import sys
+        brief = self.root.parent/'brief'
+        brief.write_text('Complete the operation')
+        command = [sys.executable, str(Path(__file__).with_name('review.py')), '--brief', str(brief),
+                   '--history',str(self.history),'--root',str(self.root),'--base',self.base,
+                   '--role','design','--reason','Verify source']
+        reply = json.loads(subprocess.check_output(command))
+        self.assertEqual(set(json.loads(Path(reply['path']).read_text())['roles']), {'design'})
+        with patch.dict(os.environ, SHARED='yes'), self.assertRaisesRegex(ValueError, 'shared conversation'):
+            self.launch()
+        self.assertEqual(len(runner['records'](self.history)[1]), 1)
+
+    def test_old_pair_counts_but_cannot_supply_a_new_sibling(self):
+        with patch.dict(runner['launch_review'].__globals__, FORMAT='interfaces'):
+            self.launch(call_limit=4)
+        history, sessions, _ = runner['records'](self.history)
+        self.assertEqual(history[0]['calls'], 2)
+        self.assertEqual(len(sessions), 2)
+        with self.assertRaisesRegex(ValueError, 'review both roles'):
+            self.launch(role='design')
+        with self.assertRaisesRegex(ValueError, 'call_limit'):
+            self.launch()
+
+    def test_design_reconsiders_before_publishing(self):
+        with patch.dict(os.environ, ISSUE='design'):
+            self.launch()
+        folder = self.history/'launch-0001/design'
+        self.assertEqual(json.loads((folder/'draft.json').read_text())['findings'][0]['id'], 'D1')
+        self.assertIn('D1', (folder/'concerns.md').read_text())
+        self.assertIn('D1', runner['records'](self.history)[2]['final','design'])
+        (folder/'draft.json').write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'changed design evidence'):
+            runner['records'](self.history)
+
+    def test_mistake_is_private_unless_previously_published(self):
+        with patch.dict(os.environ, ISSUE='design'):
+            self.launch()
+            with patch.dict(os.environ, MISTAKE='1'):
+                self.launch()
+        folder = self.history/'launch-0002/design'
+        report = json.loads((folder/'report.json').read_text())
+        request = json.loads((self.history/'launch-0002.json').read_text())
+        runner['checker']['check'](report, request, 'design', self.root)
+        self.assertEqual(list(runner['checker']['published_rows'](report, ['D1']))[0]['status'], 'withdrawn')
+        self.assertEqual(runner['records'](self.history)[2]['final','design']['D1'][0], 'withdrawn')
+        self.assertNotIn('D1', (folder/'concerns.md').read_text())
+
+    def test_failed_design_recheck_keeps_private_draft_and_sibling(self):
+        with patch.dict(os.environ, FAIL_SECOND='1'), self.assertRaisesRegex(ValueError, 'recheck exited'):
+            self.launch(call_limit=5)
+        history, sessions, findings = runner['records'](self.history)
+        self.assertEqual(history[-1]['calls'], 3)
+        self.assertEqual(sessions['final','design'], 'final-design')
+        self.assertEqual(set(findings), {('final','naming')})
+        self.assertFalse((self.history/'launch-0001/design/concerns.md').exists())
+        with patch.dict(os.environ, SWAP_SECOND='1'), self.assertRaisesRegex(ValueError, 'wrong design recheck'):
+            self.launch(role='design')
+        with self.assertRaisesRegex(ValueError, 'call_limit'):
+            self.launch(role='design')
+
+    def test_changed_report_rejected(self):
+        self.launch()
+        (self.history/'launch-0001/design/report.json').write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'changed design evidence'):
+            runner['records'](self.history)
+
+    def test_preflight_and_budget(self):
+        with self.assertRaisesRegex(ValueError, 'call_limit'):
+            self.launch(call_limit=1)
+        self.assertFalse(self.history.exists())
+        self.launch('challenge', limit=3, call_limit=5)
+        self.launch()
+        with self.assertRaisesRegex(ValueError, 'call_limit'):
+            self.launch()
+        with self.assertRaisesRegex(ValueError, 'cannot raise'):
+            self.launch(call_limit=10)
+
+    def test_rounds_across_scopes(self):
+        budget = runner['budget']
+        history = [{'mode':'focused','calls':1}]*2
+        def reserve(**extra):
+            return budget(history, 'full', 2, None, None, **dict(dict(reassessment=None, progress=None, preservation=None), **extra))
+        with self.assertRaisesRegex(ValueError, 'reassessment'):
+            reserve()
+        history.append(reserve(reassessment='We had the wrong owner'))
+        with self.assertRaisesRegex(ValueError, 'preservation'):
+            reserve(progress='The first case passes')
+        history.append(reserve(progress='The first case passes', preservation='Previous behavior still works'))
+        with self.assertRaisesRegex(ValueError, 'fifth'):
+            reserve()

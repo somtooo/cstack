@@ -14,7 +14,10 @@ Use [how](../how/SKILL.md) if that understanding is missing.
 [Challenge the premise](../principle-attack-the-premise/SKILL.md) behind the proposed
 change. What does the requirement actually demand beyond existing behavior?
 
-[Start with the user's experience](../principle-experience-first/SKILL.md). For each
+[Start with the user's experience](../principle-experience-first/SKILL.md). Walk
+through the actual interface. Which participant requests each effect, and what
+can the others know? Separate what has to work from extra behavior your design
+would introduce. Respect the project's stated maintenance constraints. For each
 major responsibility, [find the closest existing operation](../principle-reuse-before-you-build/SKILL.md).
 Trace a caller. Does the rule need to change, or just the conditions under which
 it runs? Show the specific gap before proposing new machinery.

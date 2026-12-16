@@ -108,8 +108,7 @@ writers are not certified. Identify those inputs or stop with a coverage limit.
 
 It cannot prove that a claimed user route exists, that a simpler option was fairly
 considered, that the receipt really preceded all earlier work, or that the chosen
-repair is good. You must inspect those claims yourself and give them to the reviewer
-to challenge. A well-filled record is not permission to violate the requirements.
+repair is good. Inspect those claims yourself. Answer reviewer questions with the relevant evidence. A well-filled record is not permission to violate the requirements.
 
 Older records with paraphrased requirements or string additions remain historical.
 Do not rewrite them to pass the new checks. Start a fresh decision before new work.
@@ -120,8 +119,7 @@ Stop before making the newly discovered production change. Retain the old receip
 and create a new decision with the discovery and new boundary. Do not broaden the
 old record after the fact. Before replanning, retain the old scope check on the
 then-current source. The final full-diff audit stays rooted at the original reviewed
-base; the latest decision check does not certify earlier edits. Give the reviewer
-the earlier decisions too. Reuse unchanged evidence instead of rerunning tests merely
+base; the latest decision check does not certify earlier edits. Keep earlier decisions for the author's audit, not the initial design brief. Reuse unchanged evidence instead of rerunning tests merely
 to renew a date. Requirements changing needs a new decision.
 
 ## Using the existing gates

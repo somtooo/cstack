@@ -1,23 +1,71 @@
 # Design principles
 
-Correctness, safety and product requirements are obligations. Use the principles
-below to choose between designs that meet them. When principles compete, explain
-what gets harder, who pays that cost and why the alternative is worse for this
-system. A limitation you can live with isn't a defect just because a more general
-solution exists.
+Start with what the product promises. A design can meet every requirement and
+still make the next change unnecessarily difficult. Look for these signs in
+real callers. A sign is a reason to ask a question, not a demand to rewrite code.
 
-**[Start with the person using it](../../principle-experience-first/SKILL.md).** For each special case and its tests, show the action or contract that needs it. Read the cited passage yourself. Does it cover this exact situation, or only the feature in general? Drop exceptions justified only by a test setup.
+## scope — Who asked for this behavior?
 
-**[Reuse before you build](../../principle-reuse-before-you-build/SKILL.md).** Check the closest existing operation before accepting a new one, including your own replacement. If both implement the same rule, show why the original owner can't serve both callers.
+[Start with the person using it](../../principle-experience-first/SKILL.md).
+Compare each visible effect with the brief. Flag extra product decisions, even
+helpful ones. A test or workaround doesn't establish a requirement. A prerequisite
+for correctness, safety or a promised contract isn't scope creep.
 
-- **Correctness, safety, and stated requirements first:** Never trade away a stated requirement, data safety, or a clean lifecycle just to make a diff smaller or avoid touching shared code. If your proposed design depends on existing shared code that violates an invariant your feature needs, include that prerequisite in your recommendation—never defer a requirement-breaking gap into a follow-up proposal.
-- **Deep modules & caller burden:** A good interface hides real work, ordering, and decisions behind complete operations; judge it by what callers no longer have to know or remember, not by line counts. If a caller-held constraint (such as an active lock, exclusive handle, or reentrant callback) blocks completeness, pass what the caller already holds instead of pushing coordination back onto callers. Renaming a helper, adding call sites, or moving scattered hooks and guards into one setup function only **collects** coordination—push complexity downward to one clear owner whenever possible.
-- **Complexity symptoms & dependency direction:** Look for Ousterhout’s three symptoms of complexity—**change amplification**, **cognitive load**, and **unknown unknowns**—and red flags (shallow modules, information leakage, temporal decomposition, pass-through layers, special cases). Consumers should depend on the modules that own the data, not the other way around: expose state or events so lower layers and state owners do not inspect or directly update concrete higher-level consumers. Ask *why* before calling odd code duplication—name and design around any real constraint (reentrancy, concurrency, ordering, timing, aliasing, or compatibility).
-- **Single ownership & full lifecycle:** Give each fact, cache, and rule one owner chosen by its full **lifecycle** (creation, mutation, invalidation, deletion/cleanup, failure, and upgrades)—not by where it happens to be read or called. Production lifecycle rules govern ownership; never weaken a clean production boundary to accommodate a test shortcut. An owner is incomplete if it covers only some callers, leaves a second write or cleanup path as a workaround, or shares a wider-scope hook without settling which instance may act.
-- **Module depth & cohesion:** A new module earns its keep by pulling related state, rules, and transitions out of its host—not by moving data or I/O behind a thin wrapper while leaving rules scattered across the host.
-- **Submission, ordering, and completion:** For any asynchronous, persisted, or side-effecting work, own submission order and completion in one place (such as an ordered queue with one drain/flush barrier) rather than spawning unordered background work or papering over races at shutdown.
-- **Representations & defining errors out of existence:** Express meaningful states in types, constant variation as data, and repeated mechanisms as one operation. Make invalid states and forgotten cleanup impossible by construction rather than relying on caller discipline, while keeping failure reporting clear.
-- **Consistency across a concept:** When a feature changes how something behaves, apply one consistent policy across all sibling states, peers, and entry points rather than patching one path and leaving the rest inconsistent.
-- **Names and interfaces:** [Read related calls together](../../principle-name-by-responsibility/SKILL.md). Report names, signatures, comments or documentation that contradict what the code does. Show what misleads the caller or forces extra coordination.
-- **Strict scope & performance:** Anchor scope strictly to the **stated requirements**—never treat workarounds or tests added in the change under review as proof that changing a shared subsystem is in scope. Reuse what the codebase already provides first, and put unrelated shared-code rewrites in a separate follow-up proposal. Analyze allocations, copying, I/O, tasks, and repeated work as inputs grow; state whether each cost is calculated or measured.
+## amplification — Where must one change be made several times?
 
+Look for callers independently repeating an assignment, calculation, guard or
+sequence. Flag the responsibility and the sites that must stay in step. Several
+calls to one complete operation aren't several implementations of its rule.
+
+## knowledge — What does the caller have to learn elsewhere?
+
+Read the interface, then its callers. Flag prerequisites, ordering, internal
+representations or cleanup that callers must learn by reading the implementation.
+Check that names, signatures and documentation describe the actual contract.
+
+## surprises — How would someone know to look over there?
+
+Follow a change across files and callbacks. Flag a distant dependency that a
+maintainer could easily overlook. Show how a change here affects behavior there.
+
+## depth — What work does this interface save?
+
+Compare what callers supply with what the operation decides. Flag a layer that
+passes work along while leaving callers to assemble the result. A small operation
+can still hide a difficult decision.
+
+## ownership — Who is responsible for the whole operation?
+
+Read what callers do just before and after the call. Flag work left for callers
+to finish, rules reconstructed from another module's internals or a lower layer
+that has to know which concrete consumer to update.
+
+## lifecycle — Who keeps this state valid?
+
+Trace creation, changes, invalidation, failure, cleanup and upgrades. Flag facts
+with competing writers, stale copies, missing transitions or hooks that affect
+the wrong instance. Look for types that admit contradictory states.
+
+## ordering — What happens between starting and finishing?
+
+Trace submission, suspension, completion and shutdown. Flag operations that
+rely on an unwritten ordering guarantee. Don't claim an overlap without checking
+that the producer, guards and scheduling allow it.
+
+## consistency — Do equivalent paths honor the same promise?
+
+Compare sibling entry points, including recovery and inactive instances. Flag
+different answers to the same question. Similar code serving different contracts
+isn't evidence of inconsistency.
+
+## reuse — What did the system already know how to do?
+
+[Follow the closest existing operation](../../principle-reuse-before-you-build/SKILL.md).
+Flag a second mechanism for the same job. Check whether the rule changed or
+only its inputs, timing or caller. Resemblance alone doesn't establish duplication.
+
+## cost — What work grows with use?
+
+Trace repeated computation, allocation, copying, I/O and tasks. Identify what
+triggers the work and how often. Separate costs visible in source from measured
+performance. Don't turn a possible cost into a claim of observed slowness.

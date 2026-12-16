@@ -1,14 +1,26 @@
 ---
 name: principle-name-by-responsibility
-description: Choose and review names by reading callers first. Use when designing interfaces or deciding whether confusing names reveal overlapping responsibilities.
+description: Choose names that convey their responsibility before readers look up the code. Use when designing interfaces or deciding whether confusing names reveal overlapping responsibilities.
 disable-model-invocation: true
 ---
 
 # Name the responsibility
 
-Read a call before its implementation. What will it do, what will it return,
+Read the name on its own first. A type needs a noun that tells you what one
+instance represents. Naming an activity isn't enough if you have to guess whether
+the type represents the request, the result or the owner of the work. Functions
+normally name actions with verbs; predicates ask questions. Flag an ambiguity
+before reading further. Record that first impression so the explanation in the
+code doesn't erase what another reader will struggle to understand.
+
+Now investigate the ambiguity. Read a call before its implementation. What will it do, what will it return,
 and what will the caller still have to do? Now read the body. If the answers
 change, the name or the interface has misled you.
+
+For a type, read the places that create, replace and release it. Does one instance
+represent a request, the state it works on or the owner of many requests? Can
+you tell whose work ends when it disappears? A vague name can hide a real split
+in ownership. Investigate that distinction before treating it as a wording issue.
 
 Read related calls together. Could another engineer tell which one to use and
 when? If `check_order` and `validate_order` do different jobs, name the difference.

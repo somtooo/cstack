@@ -1,7 +1,0 @@
-I dispute the findings and the safety of the replacements in your draft. The implementation has not changed. Defend each finding by ID or withdraw it. Do not start another review.
-
-First make the strongest case for leaving the code alone. Look outside the lines you cited: read the enclosing operation from its entry point and search for other ways the system might already enforce the rule. What fact would disprove your claim? Look for it. If you say something is missing, trace where the surrounding system is assembled. Check what it inherits or registers indirectly.
-
-Now treat each proposed fix as an untrusted patch. Pick the caller most likely to break it. Trace what is already in use, what happens if a dependency fails, what the caller actually learns, and what could be left inconsistent. Cite the definitions that establish each guarantee. A successful example is not enough. If one step depends on another, show exactly what prevents it from running after a failure, or why that is safe. If you cannot defend the replacement, remove it and keep only the proven problem.
-
-Correct the verdict and recommendations in the report itself. Distinguish a current failure from a conditional risk. Keep IDs stable, record withdrawals and why, and do not introduce new requests.

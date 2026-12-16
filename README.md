@@ -32,15 +32,26 @@ To update, run `git -C ~/.agents/skills/cstack pull --ff-only`.
 Read [how we build software](skills/cstack/philosophy.md) for the thinking behind
 the playbooks. The agent commits verified work locally. Publishing and paid reviews need permission.
 
-When you authorize reviews, Cstack uses Neon High through `agy`. One reviewer
-follows the work across commits. A different reviewer checks the finished feature
-from scratch. If the feature fits in one slice, it goes straight to that final
-review. Reviewers check the code and run targeted tests. If they find a problem,
-they get a second turn to challenge their own conclusions before you see the report.
+When you authorize a full [design review](skills/design-review/SKILL.md), two
+Neon High sessions work in parallel. One flags confusing names before seeing
+the code, then checks whether those names hide a design problem. The other
+reads the change against the brief and compares how callers handle each
+responsibility. It records what looks wrong before investigating each concern.
+A factual mistake can be withdrawn. A real maintenance cost still reaches the
+author, even when the reviewer understands why the code works that way.
+A pair needs up to four calls across the two sessions.
+Both report concerns without recommending fixes. The author decides what to change and runs
+the tests. Corrections go back to the same readers. If an early decision needs
+a focused review, the final pair still starts fresh.
+
+The [review launcher](skills/iterative-implementation/references/slice-review.md)
+needs `agy` with Neon High access and `uv` for the Rust and Python change inventory.
+On first use `uv` downloads the pinned Tree-sitter packages. Other languages need
+manual inspection.
 
 ## Check changes
 
-With Python 3.9+ and Git, run:
+With Python 3.9+, Git and `uv` (Python 3.10+ for the parser), run:
 
 ```sh
 python3 -B scripts/check-skills.py

@@ -1,0 +1,24 @@
+# Investigate the flagged names
+
+Your first reading is frozen. Don't reassess whether the names are clear. Now
+read the brief and the code in `source/`. Investigate **only** the flagged rows.
+Follow each declaration through a production caller. What does that caller still
+have to know or do? For test names, read the assertions instead. For a type,
+trace creation, replacement and cleanup. For similar operations, compare who
+calls them and which decisions the callers have to make. Check the strongest
+reason the apparent split might be necessary.
+
+A name can be confusing even when the design is sound. Mark a design smell only
+when the code gives you a concrete reason to suspect one. Don't invent a bug.
+
+Complete the supplied private JSON array. Keep one row per numeric `id`. Add:
+
+- `sources`: candidate anchors like `src/file.rs#L23` relative to `source/`,
+  including the declaration and a separate caller or assertion. If there is only
+  one source line, add `no_caller` explaining why no separate site exists.
+- `evidence`: a short account of what you found and why. If there is no caller,
+  say so and describe the evidence you used instead.
+- `smell`: JSON boolean, true only for a suspected design problem beyond wording.
+
+No recommendations, renames, builds, tests, delegation or edits except this file.
+Don't send your analysis to the author. Return only a completion acknowledgment.
