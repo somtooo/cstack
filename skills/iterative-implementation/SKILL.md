@@ -40,7 +40,7 @@ Integrate and check the result yourself.
 Try the slice through a real caller. [Trace each new effect](../principle-experience-first/SKILL.md)
 back to the person or client requesting it. Can they actually take those steps
 in that order? Did you add behavior that now needs machinery of its own?
-Is the tradeoff you accepted still worth it?
+Recheck the [project constraints](../principle-project-constraints/SKILL.md). Is the accepted cost still worth it? If new evidence changes the comparison, record the difference and revisit the choice.
 If each correction adds another exception or another place to keep state in sync,
 stop patching. Who should own the rule? [Can an existing operation enforce it?](../principle-reuse-before-you-build/SKILL.md)
 

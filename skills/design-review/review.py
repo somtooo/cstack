@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run authorized source reviews. One reservation per revision, one conversation per role and phase."""
 import argparse
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -13,8 +14,8 @@ from uuid import uuid4
 SKILL = Path(__file__).resolve().parent
 MODEL = 'gemini-4-neon-high'
 ROLES = ('naming', 'design')
-FORMAT = 'obligations'
-TWO_STAGE_DESIGN = ('reconsidered', 'survey', 'smells', FORMAT)
+FORMAT = 'constraints'
+TWO_STAGE_DESIGN = ('reconsidered', 'survey', 'smells', 'obligations', FORMAT)
 TWO_STAGE_NAMING = ('investigation', 'interfaces', *TWO_STAGE_DESIGN)
 checker = runpy.run_path(str(SKILL / 'check-design-review.py'))
 require = checker['require']
@@ -89,7 +90,7 @@ def records(directory):
                 require(trace_session(folder / 'trace.jsonl', True) == session, 'wrong trace session')
                 report = json.loads((folder / 'report.json').read_text())
                 rows = report['findings']
-                if role == 'design' and request.get('format') in ('smells', FORMAT):
+                if role == 'design' and request.get('format') in ('smells', 'obligations', FORMAT):
                     rows = list(checker['published_rows'](report, request['prior'][role]))
                 require(report['role'] == role and report['base'] == request['base'] and report['head'] == request['head']
                         and sorted(row['id'] for row in rows) == turn['findings'], 'swapped report')
@@ -201,7 +202,7 @@ def investigate_names(checkout, folder, request, report, session, brief):
     prepare(Path(request['root']), cache, request['head'])
     cache.rename(source)
     output = checkout / 'investigation.json'
-    save(output, [{field: row[field] for field in ('id', 'symbol', 'anchor')} for row in flagged])
+    save(output, [{field: row[field] for field in ('id', 'symbol', 'anchor', 'verdict')} for row in flagged])
     prompt = folder / 'investigate.prompt'
     prompt.write_text((SKILL / 'references/investigate-names.md').read_text() +
                       f'\nComplete investigation.json in your current directory. Base: {request["base"]}. '
@@ -214,7 +215,7 @@ def investigate_names(checkout, folder, request, report, session, brief):
     clean(source, request['head'], reviewer=True)
     evidence(output)
     result = output.rename(folder / 'investigation.json')
-    checker['check_investigation'](json.loads(result.read_text()), report, source)
+    checker['check_investigation'](json.loads(result.read_text()), report, source, request)
 
 
 def reconsider(checkout, folder, request, report, session):
@@ -267,6 +268,7 @@ def run_role(directory, launch, request, role, brief):
             frozen = evidence(folder / 'blind.json')
             investigate_names(checkout, folder, request, data, session, brief)
             require(frozen == evidence(folder / 'blind.json'), 'blind verdict changed')
+            ids = sorted(item['id'] for item in data['findings'])
             draft.write_text(json.dumps(data, indent=2))
         (folder / 'concerns.md').write_text(checker['render_findings'](data, Path(request['root'])))
         draft.rename(folder / 'report.json')
@@ -333,6 +335,31 @@ def finish(launch, turns):
     return reply
 
 
+def match_open_accessors(directory, history, mode, inventory):
+    def identity(row):
+        return row['kind'], row['symbol']
+
+    # Match by declaration, not line number. Conditional definitions may share a name.
+    for index in range(len(history), 0, -1):
+        old = history[index - 1]
+        if phase(old['mode']) != phase(mode) or 'naming' not in old.get('roles', []):
+            continue
+        reply = json.loads((directory / f'reply-{index:04d}.json').read_text())
+        if 'findings' not in reply['roles']['naming']:
+            continue
+        if old.get('format') != FORMAT:
+            return {}
+        report = json.loads((directory / f'launch-{index:04d}/naming/report.json').read_text())
+        active = {item['id'] for item in report['findings'] if item['status'] == 'ambiguity'}
+        pending = defaultdict(deque)
+        for row in sorted(report['audit'], key=lambda item: item['id']):
+            if row['verdict'] == 'accessor' and row['finding'] in active:
+                pending[identity(row)].append(row['finding'])
+        return {str(row['id']): pending[identity(row)].popleft()
+                for row in inventory['symbols'] if pending.get(identity(row))}
+    return {}
+
+
 def reviewer_input(request, r, filename, brief, responses):
     base, head, mode = request['base'], request['head'], request['mode']
     references = SKILL / 'references'
@@ -343,15 +370,19 @@ def reviewer_input(request, r, filename, brief, responses):
         prompt = (f'Read and fill only {filename} in the current directory. No other files or searches. '
                   f'Keep every prior ID: {request["prior"][r]}. Return after writing valid JSON.\n'
                   + (references / 'naming.md').read_text())
+        if request.get('pending_reads'):
+            prompt += f"\nKeep these row IDs linked to their open N IDs for investigation: {request['pending_reads']}"
     else:
         template = dict(role=r, base=base, head=head, path='', before='', after='', findings=[],
+                        context=dict(brief='', sources=[], tradeoff=''),
                         coverage=request['inventory']['coverage'], concepts=[],
-                                                principles=dict.fromkeys(checker['PRINCIPLES']), investigations={})
+                        principles=dict.fromkeys(checker['PRINCIPLES']), investigations={})
         prompt = (f'You are the software design reviewer. First turn: record design smells as you read. Do not decide whether to accept them. Scope: {mode}. Follow the bundled instructions. '
                   f'Read source only in this checkout. No builds, tests, edits except filling {filename}, or delegation. '
                   f'Use git diff {base} {head}. Return only after writing valid JSON to {filename}. '
                   f'Feature brief:\n{brief}')
-        guides = [references / 'software-design.md', references / 'report.md',
+        guides = [SKILL.parent / 'principle-project-constraints/SKILL.md',
+                  references / 'software-design.md', references / 'report.md',
                   SKILL.parent / 'principle-experience-first/SKILL.md', references / 'design-principles.md']
         prompt += '\nBundled instructions:\n' + '\n'.join(path.read_text() for path in guides)
         prompt += f'\nKeep every prior ID: {request["prior"][r]}. Do not implement, propose or test fixes.'
@@ -416,6 +447,8 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
         require('naming' not in (responses or {}), 'naming rechecks only receive the new inventory')
     request['inventory'] = json.loads(subprocess.check_output([
         'uv', 'run', '--script', str(SKILL / 'inventory.py'), str(root), base, head]))
+    if 'naming' in roles:
+        request['pending_reads'] = match_open_accessors(directory, history, mode, request['inventory'])
     directory.mkdir(parents=True, exist_ok=True)
     for r in roles:
         checkout = directory / f'{phase(mode)}-{r}'
@@ -454,10 +487,14 @@ def options(parser):
     parser.add_argument('--call-limit', type=int)
 
 
-def run(args, directory, mode, base, head, binding=None):
+def run(args, directory, mode, base, head, binding=None, requirements=None):
+    brief = args.brief.read_text()
+    if requirements is not None:
+        require(brief.strip() and requirements.strip(), 'empty requirements or review scope')
+        brief = f'Original requirements:\n{requirements}\n\nAuthor scope (not additional requirements):\n{brief}'
     replies = {'design': args.design_reply.read_text()} if args.design_reply else {}
     return launch_review(directory, mode, args.reason, root=Path(args.root), base=base, head=head,
-                         brief=args.brief.read_text(), role=args.role, binding=binding, responses=replies,
+                         brief=brief, role=args.role, binding=binding, responses=replies,
                          limit=args.limit, call_limit=args.call_limit, reassessment=args.reassessment,
                          progress=args.progress, preservation=args.preservation)
 

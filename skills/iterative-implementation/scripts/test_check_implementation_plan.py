@@ -376,6 +376,9 @@ class PlanGateTests(unittest.TestCase):
         failed = subprocess.run(launch, env={**env, 'FAIL':'design'}, capture_output=True, text=True)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn('agy exited', failed.stderr)
+        folder = Path(self.manifest['review_history'])/'launch-0001'
+        self.assertIn('Original requirements:\n' + self.design.read_text(), (folder/'design/prompt').read_text())
+        self.assertNotIn('Original requirements:', (folder/'naming/prompt').read_text())
         reply = subprocess.run(launch + ['--role', 'design'], env={**env, 'ISSUE':'design'}, capture_output=True, text=True)
         self.assertEqual(reply.returncode, 0, reply.stderr)
         triage = self.proof.parent / 'triage.md'

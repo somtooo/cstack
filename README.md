@@ -32,9 +32,13 @@ To update, run `git -C ~/.agents/skills/cstack pull --ff-only`.
 Read [how we build software](skills/cstack/philosophy.md) for the thinking behind
 the playbooks. The agent commits verified work locally. Publishing and paid reviews need permission.
 
+Before choosing a design, the agent checks [project constraints](skills/principle-project-constraints/SKILL.md)
+and compares what two approaches would cost to deliver the same outcomes.
+
 When you authorize a full [design review](skills/design-review/SKILL.md), two
 Neon High sessions work in parallel. One flags confusing names before seeing
-the code, then checks whether those names hide a design problem. The other
+the code, then checks whether those names hide a design problem. It verifies
+that a name suggesting a simple property really is just a read. The other
 reads the change against the brief and compares how callers handle each
 responsibility. It records what looks wrong before investigating each concern.
 A factual mistake can be withdrawn. A real maintenance cost still reaches the

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Architect
 
-Understand the requirements and affected systems before designing the change.
+First [establish the project constraints](../principle-project-constraints/SKILL.md). Which decisions do they affect?
 Use [how](../how/SKILL.md) if that understanding is missing.
 
 ## 1. Establish what's missing
@@ -30,7 +30,11 @@ Leave choices that are cheap to reverse to the engineer building the slice.
 ## 2. Design it twice
 
 Start by seeing how far existing capabilities can take you. Compare that with a
-genuinely different approach. For both, show equally concrete sketches of the
+genuinely different approach. Compare the strongest narrower design against
+**the same outcomes**. If it misses one, investigate the smallest addition that
+could close the gap. Don't use a partial fix as your competing design. For each
+option show concrete pros and cons, who pays and which constraints matter.
+Separate decisions that can change independently. For both, show equally concrete sketches of the
 proposed types, interfaces and function signatures, plus a short example of how
 existing code would use them. [Read those calls together](../principle-name-by-responsibility/SKILL.md).
 Explain the module boundaries and how the design
@@ -73,7 +77,9 @@ walk through it again. If it still breaks a requirement, revise the design or
 reject it. A limitation shared by neighboring features is still a defect if it
 breaks the promise you're making here.
 
-Recommend one design. Which limitation are you accepting, why does it fit
+[Check the comparison](../taking-feedback/references/decision.md#compare-designs-before-choosing)
+with `decision.py compare` before recommending a design. Keep its descriptor with
+the proposal for implementation. Recommend one design. Which limitation are you accepting, why does it fit
 this system, and what would make you reconsider it? Distinguish
 what the source shows from what you observed. Which uncertainties block safe
 progress? Which can an early slice settle? For each, explain what result would

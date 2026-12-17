@@ -115,6 +115,23 @@ class ReportTests(unittest.TestCase):
             maintenance=[], check='Other writers use the same path.', sources=['a#L1'], caller='b#L1', units=[1],
                         precedent='The base has no writer.', guards=[], concerns=[])])
 
+    def test_project_context_needs_a_source_or_a_search(self):
+        self.design()
+        self.request['format'] = 'constraints'
+        def validate():
+            check(self.report, self.request, 'design', '.')
+        with self.assertRaisesRegex(ValueError, 'trade-off'):
+            validate()
+        self.report['context'] = dict(brief='Preserve the public contract.', sources=[],
+                                      tradeoff='No extra work for callers.')
+        with self.assertRaisesRegex(ValueError, 'project constraints'):
+            validate()
+        self.report['context']['search'] = 'No other guidance at the base.'
+        validate()
+        self.report['context']['sources'] = ['base:a#L99']
+        with self.assertRaisesRegex(ValueError, 'invalid source'):
+            validate()
+
     def test_grouped_coverage_includes_tests_and_manual_files(self):
         self.design()
         self.report['coverage'].append(dict(id=2, operation='file scope', after='other.ts#L1'))

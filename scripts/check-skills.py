@@ -19,7 +19,7 @@ PLANNING_SKILLS = (
     "principle-redesign-from-first-principles", "principle-foundational-thinking",
     "principle-model-the-domain", "principle-minimize-reader-load",
     "principle-subtract-before-you-add", "principle-exhaust-the-design-space",
-    "principle-experience-first", "principle-reuse-before-you-build", "principle-name-by-responsibility",
+    "principle-project-constraints", "principle-experience-first", "principle-reuse-before-you-build", "principle-name-by-responsibility",
 )
 IMPLEMENTATION_SKILLS = (
     "verify-behavior", "principle-sequence-verifiable-units",

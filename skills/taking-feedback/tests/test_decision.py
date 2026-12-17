@@ -50,6 +50,48 @@ class DecisionTests(unittest.TestCase):
         self.plan = example_plan(self.brief, self.notes)
         self.receipt = {'version': 1, 'decision': self.plan, 'before': decision.source(self.root)}
 
+    def test_receipts_predating_comparisons_still_verify(self):
+        self.plan['problem']['cause'] = 'user-request'
+        self.assertEqual(decision.check(self.receipt, self.root), [])
+        with self.assertRaisesRegex(ValueError, 'comparison'):
+            decision.check(dict(self.receipt, version=2), self.root)
+        self.notes.write_text('Changed source evidence.')
+        with self.assertRaisesRegex(ValueError, 'input changed'):
+            decision.check(self.receipt, self.root)
+
+    def test_comparison_covers_both_outcomes_and_binds_sources(self):
+        option = dict(design='Adjust the existing read.', benefit='Uses existing state.',
+                      cost='Changes all readers.', coverage={'read':'Use the corrected lookup.',
+                      'preserve':'Retain the independent neighboring key.'})
+        comparison = dict(project_search='Read the public lookup contract.',
+            constraints=[dict(kind='required', source=str(self.notes), quote='supported fixture operation',
+                              effect='The operation must remain callable.')],
+            outcomes=dict(read='Return the requested value', preserve='preserve neighboring values'),
+            narrower=option, alternative=dict(option, design='Replace the store.'),
+            chosen='narrower', reason='Reuse the existing lookup while keys remain independent.')
+        self.plan['problem']['cause'] = 'user-request'
+        with self.assertRaisesRegex(ValueError, 'comparison'):
+            decision.validate(self.plan)
+        self.plan['mechanical'] = 'Only correct a spelling error.'
+        decision.validate(self.plan)
+        path = self.directory/'comparison.json'
+        path.write_text(json.dumps(comparison))
+        self.plan['comparison'] = decision.artifact(path)
+        decision.validate(self.plan)
+        path.write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'input changed'):
+            decision.validate(self.plan)
+        def validate():
+            decision.check_comparison(comparison, self.brief.read_text(), {str(self.notes)})
+        comparison['constraints'][0]['quote'] = 'fabricated policy'
+        with self.assertRaisesRegex(ValueError, 'must quote'):
+            validate()
+        comparison['constraints'] = []
+        validate()
+        comparison['narrower']['coverage'] = {'read':'Read the right value.'}
+        with self.assertRaisesRegex(ValueError, 'same outcomes'):
+            validate()
+
     def test_planned_edit_passes_but_neighboring_edit_does_not(self):
         (self.root / 'state.py').write_text('VALUE = 1\n')
         self.assertEqual(decision.check(self.receipt, self.root), ['state.py'])

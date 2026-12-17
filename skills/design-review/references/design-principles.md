@@ -7,7 +7,7 @@ real callers. A sign is a reason to ask a question, not a demand to rewrite code
 ## scope — Who asked for this behavior?
 
 [Start with the person using it](../../principle-experience-first/SKILL.md).
-Compare each visible effect with the brief. Flag extra product decisions, even
+Compare each visible effect with the brief and [project constraints](../../principle-project-constraints/SKILL.md). A need to change a shared operation does not justify every change to its callers. Flag extra product decisions, even
 helpful ones. A test or workaround doesn't establish a requirement. A prerequisite
 for correctness, safety or a promised contract isn't scope creep.
 

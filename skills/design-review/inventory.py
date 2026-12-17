@@ -106,13 +106,13 @@ def inventory(root, base, head):
         for unit in units.values():
             coverage.append(dict(id=len(coverage) + 1, **unit))
         prior = Counter(key for key, *_ in before)
-        for key, line, _, _ in after:
+        for key, line, _, end in after:
             if prior[key]:
                 prior[key] -= 1
                 continue
             kind, owners, _ = key
             row = {'id': len(rows) + 1, 'symbol': '::'.join(owners), 'kind': kind,
-                   'anchor': f'{path}#L{line}'}
+                   'anchor': f'{path}#L{line}', 'end_line': end}
 
             rows.append(row)
     return {'symbols': rows, 'coverage': coverage, 'unparsed': skipped,

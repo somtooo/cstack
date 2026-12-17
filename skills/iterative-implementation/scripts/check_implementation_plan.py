@@ -369,9 +369,12 @@ def main():
                                                                stdout=sys.stderr if arguments.command == 'review' else None)
             check(manifest, arguments.manifest, arguments.root, arguments.stage, arguments.slice, arguments.final)
             if arguments.command == 'review':
+                requirements = json.loads(Path(decision_path).read_text())['decision']['requirements']
+                original = Path(artifact(requirements)).read_text()
                 result = runner['run'](arguments, Path(manifest['review_history']),
                                        'full' if arguments.final else 'focused', manifest['feature_base'],
-                                       manifest['snapshot']['head'], binding(manifest, arguments.manifest.parent, arguments.slice))
+                                       manifest['snapshot']['head'], binding(manifest, arguments.manifest.parent, arguments.slice),
+                                       requirements=original)
                 print(json.dumps(result))
                 return 0
             if arguments.receipt:

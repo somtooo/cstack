@@ -5,6 +5,8 @@ description: Investigate review findings, bug reports and failed checks. Decide 
 
 # Taking feedback
 
+[Check project constraints](../principle-project-constraints/SKILL.md) before accepting a cost. A necessary outcome does not justify every mechanism in the proposed fix.
+
 A report gives you an example to investigate. It may describe a real failure,
 misidentify the cause and recommend a change the product doesn't need. Decide
 those questions separately.

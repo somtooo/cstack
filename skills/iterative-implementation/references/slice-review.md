@@ -12,7 +12,10 @@ Don't buy a review per commit. A single-slice feature normally goes straight to
 `--final`: a fresh pair reads the whole change in parallel. A single role is never
 full acceptance. Resume each conversation for corrections within its phase.
 
-Write a self-contained brief: user requirements, approved decisions, constraints,
+The implementation launcher includes the original requirements from the checked
+slice decision separately. Keep that file limited to the shareable request and
+clarifications, without secrets, unrelated history or evaluator notes. Write
+the author brief separately: approved decisions, constraints,
 exclusions, what this revision promises and what is deferred. No conversation
 history, other verdicts, author ledger or proposal. Include design passages only
 when asked to check conformance. The runner pins the original base and candidate.
@@ -31,7 +34,7 @@ operation and file. The first turn records concerns. The second investigates
 them without deciding which costs the author should accept.
 The naming reader starts with only names and declaration kinds.
 The launcher validates and saves that reading before resuming the same session
-with a clone and the brief to investigate flagged names. On later revisions it
+with a clone and the brief to investigate flagged names and verify possible accessors. On later revisions it
 removes the clone for the first pass, but the session remembers earlier turns.
 Inspect unsupported files yourself. Use a clean author checkout from the start;
 isolate unrelated files rather than deleting them. Keep evidence outside the
@@ -44,14 +47,14 @@ receive the revised inventory, never a defense of the implementation. To retry o
 question on the **same** final revision, use `--final --role design` or `--final --role naming`.
 This costs another round. A partial reply alone cannot pass:
 the other reader must already have completed the identical range, brief and plan.
-If any of those change, request both roles again. Reviews from before the two-pass smell review still count against the budget but cannot certify the new format. Finish an
+If any of those change, request both roles again. Reviews predating the constraint and accessor checks still count against the budget but cannot certify the new format or supply its sibling. Finish an
 in-progress review with its original version or, within budget, request a new pair.
 
 For a standalone assessment without an implementation plan use
 [review.py](../../design-review/review.py) with `--root`, `--history`, `--base`,
 `--brief` and `--reason`. It defaults to full unless you specify one role. Use `--mode full --role design`
 for a single final design follow-up.
-It cannot certify a plan. Both routes use the same budget and report checks.
+For standalone review include the user requirements in the brief. It cannot certify a plan. Both routes use the same budget and report checks.
 
 ## Count rounds and calls separately
 

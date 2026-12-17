@@ -18,8 +18,38 @@ python3 /path/to/taking-feedback/scripts/decision.py check /evidence/choice-befo
 
 `init` and `record` never overwrite files. The receipt embeds the answered decision,
 requirements/evidence hashes and pre-edit source contents. It is separate from test
-receipts; its fingerprint scheme is `decision-v1`. Do not compare its hashes with
+receipts. New receipts use version 2; version 1 records still verify their original checks without claiming a comparison. The source fingerprint scheme is `decision-v1`. Do not compare its hashes with
 other tools' opaque source hashes.
+
+## Compare designs before choosing
+
+For a design decision, save one comparison outside the checkout. Reuse it across
+slices while the evidence holds. Run from the taking-feedback skill:
+
+```sh
+python3 scripts/decision.py compare /evidence/options.json --requirements /evidence/brief.md --evidence /evidence/project.md
+```
+
+The JSON record contains:
+
+- `project_search`: what you checked in the applicable guidance, contracts and
+  production paths. `constraints`: one object per consequential limit with
+  `kind` (`required`, `preference` or `assumption`), `source` (`brief` or an
+  absolute retained evidence path), exact `quote` and `effect` on this choice.
+  Use `[]` if none. Repeat `--evidence` for additional sources.
+- `outcomes`: an object mapping short IDs to quotes from the original requirements.
+  Include every outcome affected by the choice, not just the easiest one.
+- `narrower` and `alternative`: each an object with `design`, `benefit`, `cost`
+  (including who pays) and `coverage`, an object mapping **every** outcome ID to
+  how it works. For a gap, explain the smallest addition and its cost or why
+  it cannot work. Compare that strengthened option, not the incomplete one.
+- `chosen`: `narrower` or `alternative`. `reason`: what tips the balance and
+  what evidence would reverse it. The checker validates coverage, not truth.
+
+Put the printed descriptor in the slice decision's `comparison`. Include the
+same retained project sources in `problem.evidence`. A requested `local-change`
+or `rewrite` needs this record or a `mechanical` explanation of why there is
+no design choice. Don't fabricate alternatives for mechanical edits.
 
 ## Check what justifies an addition
 

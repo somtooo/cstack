@@ -29,7 +29,7 @@ always use both in sequence, see whether one operation can own the sequence.
 
 Use verbs for actions and decisions (`choose_route`), nouns for types and values
 (`Route`, `destination`), and predicates for questions (`is_available`). Follow
-local conventions for simple accessors. Returning a stored price is different
+local conventions only after verifying a simple read. A noun that sounds like a property is not evidence that the function just retrieves it. Returning a stored price is different
 from choosing which price applies.
 
 Read the caller again after the change. Prefer a precise rename when the work

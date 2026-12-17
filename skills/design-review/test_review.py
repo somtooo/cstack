@@ -26,6 +26,11 @@ if investigation.exists():
     rows = json.loads(investigation.read_text())
     for row in rows:
         row.update(sources=[row['anchor']], no_caller='No caller in this fixture.', evidence='Private ownership details.', smell=not bool(os.getenv('CLEAR')))
+    if os.getenv('ACCESSOR'):
+        rows[0]['stored_read'] = bool(os.getenv('CLEAR'))
+        if rows[0]['stored_read'] and not os.getenv('OMIT_READ'):
+            rows[0]['sources'].append('source.rs#L2')
+            rows[0].update(read_at='source.rs#L2', expression='self.value', evidence='Returns the stored value field directly.')
     investigation.write_text(json.dumps([] if os.getenv('OMIT') else rows))
     if os.getenv('STRAY'):
         (root/'extra').touch()
@@ -64,6 +69,8 @@ if os.getenv('ISSUE') == role:
         report['audit'][0].update(verdict='ambiguity', finding='N1')
     report['findings'] = [dict(id=role[0].upper()+'1', status='ambiguity',
         evidence='The caller repeats this rule.')]
+if role == 'naming' and os.getenv('ACCESSOR'):
+    report['audit'][0]['verdict'] = 'accessor'
 if os.getenv('RESOLVE') == role:
     report['findings'] = [dict(id=role[0].upper()+'1', status='resolved',
         evidence='The responsibility is now clear at the call.')]
@@ -75,6 +82,7 @@ if role == 'design':
         report['investigations'] = {item['id']:dict(sources=['source.rs#L1'], evidence='The caller still repeats the rule.') for item in report['findings']}
         if os.getenv('MISTAKE'):
             report['investigations']['D1']['mistake'] = dict(premise='The caller repeats', contradiction='The caller delegates the entire check.')
+    report['context'] = dict(brief='Complete the operation.', sources=['source.rs#L1'], tradeoff='The caller owns completion.')
     concerns = [item['id'] for item in report['findings'] if item['status']=='ambiguity']
     report['principles'] = {key: concerns if key=='scope' else [] for key in report['principles']}
     report['concepts'] = [dict(responsibility='The caller owns completion.', obligations='One caller logs completion.',
@@ -166,6 +174,37 @@ class RunnerTests(unittest.TestCase):
         note.write_text(runner['checker']['render_findings'](report, self.root))
         with self.assertRaisesRegex(ValueError, 'only receive'):
             self.launch('focused', role='naming', responses={'naming':'Here is the implementation'})
+
+    def test_unverified_accessor_cannot_disappear_on_recheck(self):
+        self.head = self.commit('impl Reader { fn price(&self) -> i32 {\nself.value * 2\n} }')
+        with patch.dict(os.environ, ISSUE='naming', ACCESSOR='1'):
+            self.launch('focused', role='naming')
+        self.git('mv', 'source.rs', 'prices.rs')
+        self.head = self.commit('')
+        with patch.dict(os.environ, RESOLVE='naming'), self.assertRaisesRegex(ValueError, 'same possible accessor'):
+            self.launch('focused', role='naming')
+
+    def test_stored_read_requires_matching_source(self):
+        self.head = self.commit('impl Reader { fn price(&self) -> i32 {\nself.value * 2\n} }')
+        with patch.dict(os.environ, ISSUE='naming', ACCESSOR='1', CLEAR='1'):
+            with patch.dict(os.environ, OMIT_READ='1'), self.assertRaisesRegex(ValueError, 'cite the read'):
+                self.launch('focused', role='naming')
+            with self.assertRaisesRegex(ValueError, 'quote the stored read'):
+                self.launch('focused', role='naming')
+
+    def test_only_verified_reads_clear_provisional_objections(self):
+        self.head = self.commit('impl Reader { fn price(&self) -> i32 {\nself.value\n} }')
+        with patch.dict(os.environ, ISSUE='naming', ACCESSOR='1', CLEAR='1'):
+            self.launch('focused', role='naming')
+        self.assertEqual(runner['records'](self.history)[2]['iterative','naming'], {})
+        self.head = self.commit('impl Reader { fn price(&self) -> i32 {\nself.value * 2\n} }')
+        with patch.dict(os.environ, ISSUE='naming', ACCESSOR='1'):
+            self.launch('focused', role='naming')
+        self.assertEqual(runner['records'](self.history)[2]['iterative','naming']['N1'][0], 'ambiguity')
+        self.head = self.commit('impl Reader { fn price(&self) -> i32 {\nself.value\n} }')
+        with patch.dict(os.environ, ISSUE='naming', ACCESSOR='1', CLEAR='1'):
+            self.launch('focused', role='naming', reassessment='Recheck the revised property.')
+        self.assertEqual(runner['records'](self.history)[2]['iterative','naming']['N1'][0], 'resolved')
 
     def test_actual_calls_and_private_verdict(self):
         self.launch(call_limit=5)

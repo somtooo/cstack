@@ -1,6 +1,7 @@
 """Validate the evidence a reviewer supplies. Judgment stays with the reader."""
 import re
 import subprocess
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
@@ -88,10 +89,27 @@ def attach_locations(report, request):
         finding['sources'] = sources.get(finding['id'], [])
 
 
-def check_investigation(rows, report, root):
+def check_read_citation(row, symbol, root, head):
+    path, start = symbol['anchor'].rsplit('#L', 1)
+    anchor = row.get('read_at')
+    require(isinstance(anchor, str) and anchor in row['sources'] and anchor.startswith(path + '#L'),
+            'cite the read inside this declaration')
+    line = int(anchor.rsplit('#L', 1)[1])
+    require(int(start) <= line <= symbol['end_line'], 'read outside declaration')
+    expression = row.get('expression')
+    source = read_source_lines(root, head, path)[line - 1].decode()
+    require(isinstance(expression, str) and re.search(r'\w', expression) and expression.strip() == source.strip(),
+            'quote the stored read at read_at')
+    require(meaningful(row.get('no_caller')) or set(row['sources']) - {anchor, symbol['anchor']},
+            'cite a caller separate from the read')
+
+
+def check_investigation(rows, report, root, request):
     expected = {row['id']: row for row in report['audit'] if row.get('finding')}
     require(isinstance(rows, list), 'expected private naming evidence')
     smells = set()
+    confirmed = set()
+    symbols = {item['id']: item for item in request['inventory']['symbols']}
     for row in rows:
         original = expected.pop(row['id'], None)
         require(original and type(row.get('smell')) is bool and meaningful(row.get('evidence')),
@@ -101,21 +119,34 @@ def check_investigation(rows, report, root):
         require(len(set(sources)) > 1 or meaningful(row.get('no_caller')), 'missing caller evidence')
         for source in sources:
             check_anchor(root, report['head'], source)
+        if original['verdict'] == 'accessor':
+            require(type(row.get('stored_read')) is bool, 'verify the possible accessor')
+            if row['stored_read']:
+                require(not row['smell'], 'a disputed read cannot clear an accessor')
+                check_read_citation(row, symbols[row['id']], root, report['head'])
+                confirmed.add(original['finding'])
+        else:
+            require('stored_read' not in row, 'a naming ambiguity cannot be cleared by source')
         if row['smell']:
             smells.add(original['finding'])
     require(not expected, f'uninvestigated names: {sorted(expected)}')
+    # Never publish a provisional objection to an ordinary read. Keep prior IDs for rechecks.
+    report['findings'] = [item for item in report['findings']
+                          if item['id'] not in confirmed or item['id'] in request['prior']['naming']]
     for finding in report['findings']:
+        if finding['id'] in confirmed:
+            finding.update(status='resolved', evidence='The source confirms an ordinary stored value read.')
         finding['smell'] = finding['id'] in smells
 
 
-@lru_cache(maxsize=512)
-def line_count(root, commit, path):
-    return len(subprocess.check_output(['git', '--no-pager', 'show', f'{commit}:{path}'], cwd=root).splitlines())
+@lru_cache(maxsize=32)
+def read_source_lines(root, commit, path):
+    return subprocess.check_output(['git', '--no-pager', 'show', f'{commit}:{path}'], cwd=root).splitlines()
 
 
 def check_anchor(root, commit, value):
     match = re.fullmatch(r'([^:#]+)#L([1-9]\d*)', value)
-    require(match and int(match[2]) <= line_count(root, commit, match[1]), f'invalid source: {value}')
+    require(match and int(match[2]) <= len(read_source_lines(root, commit, match[1])), f'invalid source: {value}')
 
 
 def check_reference(root, request, source):
@@ -205,6 +236,7 @@ def check_survey(report, request, root):
 
 
 def check_continuity(survey, report):
+    require(survey.get('context') == report.get('context'), 'keep the project constraints')
     for field in ('path', 'before', 'after', 'coverage'):
         require(survey[field] == report[field], 'keep the original caller path and coverage')
     original = survey['findings']
@@ -231,7 +263,15 @@ def check(report, request, role, root, *, first_reading=False):
         require(report.get(key) == expected, f'wrong {key}')
 
     if role == 'design':
-        require(set(report) - {'repair_coverage'} == {'role', 'base', 'head', 'path', 'before', 'after', 'findings', 'coverage', 'concepts', 'principles', 'investigations'},
+        if 'context' in report or request.get('format') == 'constraints':
+            context = report.get('context')
+            require(isinstance(context, dict) and meaningful(context.get('brief'))
+                    and meaningful(context.get('tradeoff')), 'explain the requirement and trade-off')
+            require(isinstance(context.get('sources'), list) and (context['sources']
+                    or meaningful(context.get('search'))), 'cite project constraints or explain the search')
+            for anchor in context['sources']:
+                check_reference(root, request, anchor)
+        require(set(report) - {'repair_coverage', 'context'} == {'role', 'base', 'head', 'path', 'before', 'after', 'findings', 'coverage', 'concepts', 'principles', 'investigations'},
                 'unexpected design report fields')
         require(meaningful(report.get('path')), 'describe the caller path')
         check_anchor(root, base, report['before'].removeprefix('base:'))
@@ -273,6 +313,7 @@ def check(report, request, role, root, *, first_reading=False):
         symbols = {symbol['id']: symbol for symbol in request['inventory']['symbols']}
         answers = {}
         require(isinstance(report['audit'], list), 'audit must be an array')
+        links = Counter(row.get('finding') for row in report['audit'])
         for row in report['audit']:
             symbol = symbols.pop(row['id'], None)
             require(symbol and row['anchor'] == symbol['anchor'], 'wrong, duplicate or unknown symbol')
@@ -283,7 +324,17 @@ def check(report, request, role, root, *, first_reading=False):
             identity = (symbol['kind'], row.get('finding') or symbol['symbol'].split('::')[-1])
             require(answers.setdefault(answer, identity) == identity,
                     f"missing or repeated assessment for row {row['id']}")
-            if row['verdict'] == 'clear':
+            pending = request.get('pending_reads', {}).get(str(row['id']))
+            if pending:
+                require(row.get('finding') == pending, 'verify the same possible accessor before closing it')
+            if row['verdict'] == 'accessor':
+                require(symbol['kind'] in ('function_item', 'function_signature_item', 'function_definition')
+                        and row.get('finding') in disputed
+                        and links[row['finding']] == 1,
+                        'each possible accessor needs its own open finding')
+            elif row['verdict'] == 'clear':
+                if symbol['kind'].startswith('function_'):
+                    require(not re.search(r'\b(?:accessor|getter)\b', answer), 'verify accessor claims against source')
                 require(not row.get('finding'), 'clear row has a finding')
             else:
                 require(row['verdict'] == 'ambiguity' and row['finding'] in disputed,

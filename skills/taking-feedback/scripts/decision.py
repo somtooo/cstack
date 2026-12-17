@@ -116,7 +116,41 @@ def check_case(case, brief, evidence):
     quoted(case.get('support'), Path(source).read_text(), 'support')
 
 
-def validate(plan):
+def check_comparison(record, brief, sources):
+    require(isinstance(record, dict), 'supply a design comparison')
+    text(record.get('project_search'), 'which project guidance and contracts apply')
+    constraints = record.get('constraints')
+    require(isinstance(constraints, list), 'list project constraints, even if empty')
+    for item in constraints:
+        require(isinstance(item, dict) and item.get('kind') in ('required', 'preference', 'assumption'),
+                'classify each constraint')
+        source = item.get('source')
+        require(source == 'brief' or isinstance(source, str) and source in sources,
+                'cite the brief or a retained project source')
+        quoted(item.get('quote'), brief if source == 'brief' else Path(source).read_text(), 'constraint')
+        text(item.get('effect'), 'where the constraint applies and how it affects the choice')
+    outcomes = record.get('outcomes')
+    require(isinstance(outcomes, dict) and outcomes, 'quote the outcomes being compared')
+    for key, passage in outcomes.items():
+        text(key, 'outcome ID')
+        quoted(passage, brief, 'outcome')
+    for name in ('narrower', 'alternative'):
+        option = record.get(name)
+        require(isinstance(option, dict), f'describe {name}')
+        for field in ('design', 'benefit', 'cost'):
+            text(option.get(field), f'{name} {field}')
+        coverage = option.get('coverage')
+        require(isinstance(coverage, dict) and coverage.keys() == outcomes.keys(),
+                f'{name} must address the same outcomes')
+        for key, explanation in coverage.items():
+            text(explanation, f'{name} mechanism or remaining gap for {key}')
+    require(record['narrower']['design'].strip() != record['alternative']['design'].strip(),
+            'compare distinct designs')
+    require(record.get('chosen') in ('narrower', 'alternative'), 'select one design')
+    text(record.get('reason'), 'why the cost is worth paying and what would change the choice')
+
+
+def validate(plan, *, legacy_receipt=False):
     require(isinstance(plan, dict) and plan.get('version') == 1, 'unsupported decision format')
     require(plan.get('status') == 'ready', 'decision is still draft or blocked')
     verify(plan.get('requirements'))
@@ -141,6 +175,12 @@ def validate(plan):
     if choice != 'defer':
         quoted(problem['requirement'], brief, 'requirement')
     sources = {item['path'] for item in evidence}
+    comparison = plan.get('comparison')
+    if comparison is not None:
+        verify(comparison)
+        check_comparison(json.loads(Path(comparison['path']).read_text()), brief, sources)
+    elif not legacy_receipt and cause == 'user-request' and choice in ('local-change', 'rewrite'):
+        text(plan.get('mechanical'), 'comparison or why this edit involves no design choice')
     for name in ('simpler_option', 'reason', 'owner', 'trigger', 'validation'):
         text(plan.get(name), name)
     if choice in ('local-change', 'rewrite'):
@@ -175,9 +215,9 @@ def validate(plan):
 
 
 def check(receipt, root, *, delivery=False, require_changes=False):
-    require(isinstance(receipt, dict) and receipt.get('version') == 1, 'invalid decision receipt')
+    require(isinstance(receipt, dict) and receipt.get('version') in (1, 2), 'invalid decision receipt')
     plan = receipt.get('decision')
-    validate(plan)
+    validate(plan, legacy_receipt=receipt['version'] == 1)
     before = receipt.get('before', {})
     current = source(root)
     require(before.get('scheme') == 'decision-v1' and before.get('root') == current['root'],
@@ -200,6 +240,10 @@ def check(receipt, root, *, delivery=False, require_changes=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
+    comparison = commands.add_parser('compare', help='check alternatives against the same outcomes')
+    comparison.add_argument('record', type=Path)
+    comparison.add_argument('--requirements', type=Path, required=True)
+    comparison.add_argument('--evidence', type=Path, action='append', default=[])
     scope = commands.add_parser('scope', help='check proposed exceptions before implementation')
     scope.add_argument('--requirements', type=Path, required=True)
     scope.add_argument('--cases', type=Path, required=True)
@@ -216,7 +260,11 @@ def main():
     for command in (initialize, record, inspect):
         command.add_argument('--root', default='.')
     args = parser.parse_args()
-    if args.command == 'scope':
+    if args.command == 'compare':
+        check_comparison(json.loads(args.record.read_text()), args.requirements.read_text(),
+                {str(path.resolve()) for path in args.evidence})
+        print(json.dumps(artifact(args.record)))
+    elif args.command == 'scope':
         cases = json.loads(args.cases.read_text())
         require(isinstance(cases, list) and cases, 'supply the proposed cases')
         brief = args.requirements.read_text()
@@ -230,6 +278,7 @@ def main():
                   'goal': '', 'leave_alone': [],
                   'problem': {'user_action': '', 'expected': '', 'observed': '', 'requirement': '',
                               'cause': 'unverified', 'evidence': []},
+                  'comparison': None, 'mechanical': '',
                   'choice': '', 'simpler_option': '', 'reason': '', 'why_simpler_is_insufficient': '',
                   'owner': '', 'trigger': '', 'allowed_paths': [], 'preserve': [],
                   'complexity': {'added': [], 'removed': []},
@@ -238,7 +287,7 @@ def main():
         outside_source(args.out, args.root)
         plan = json.loads(Path(args.plan).read_text())
         validate(plan)
-        write_new(args.out, {'version': 1, 'decision': plan, 'before': source(args.root)})
+        write_new(args.out, {'version': 2, 'decision': plan, 'before': source(args.root)})
         print('RECORDED before edits. Read the reasoning; this is not design approval.')
     else:
         changed = check(json.loads(Path(args.receipt).read_text()), args.root, delivery=args.delivery)

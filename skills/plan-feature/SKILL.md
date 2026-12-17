@@ -18,7 +18,7 @@ after checking that it still describes the current code.
 
 ## 2. Understand the problem
 
-Read the feature description and earlier decisions. Explain the intended result,
+Preserve the original requirements and clarifications separately from your interpretation. [Check the project constraints](../principle-project-constraints/SKILL.md) against project sources. Explain the intended result,
 what must keep working, and what is out of scope. Separate requirements from your
 assumptions and proposed mechanisms. A test or workaround is not a requirement.
 

@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Explore the codebase and explain it to an engineer unfamiliar with the area.
 They should understand the architecture well enough to work in it confidently.
-Leave the project and user data unchanged. Read repository guidance first.
+Leave the project and user data unchanged. First [check what constrains the work](../principle-project-constraints/SKILL.md).
 
 ## Use the system
 

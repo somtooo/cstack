@@ -6,6 +6,13 @@ Use single-line repository anchors like `src/store.rs#L23`. In `path` describe
 the caller path and any limits. Put an anchor from the base in `before` and
 one from the candidate in `after`.
 
+In `context`, state the controlling user outcome or constraint in `brief`.
+Cite project guidance or contracts in `sources` (anchors, `base:` for prior
+code). If none applies, give `sources: []` and explain the search in `search`.
+In `tradeoff`, distinguish what the requirement forces from what the author
+chose. Which shared costs remain unexplained? Raise those in `findings`.
+Keep this record unchanged during investigation.
+
 ## Account for the work
 
 Group all numeric coverage IDs by responsibility in `concepts`. Include tests

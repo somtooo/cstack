@@ -19,7 +19,7 @@ when the panel is hidden.” No introduction, conclusion or suggested next step.
 
 Follow the [first reading](references/naming.md) without source. Once the launcher
 has recorded your verdicts, it resumes the same conversation to [investigate
-flagged names](references/investigate-names.md) against the brief and callers.
+flagged names and possible accessors](references/investigate-names.md) against the brief and callers. Only a verified ordinary read clears a provisional accessor objection.
 Understanding the implementation doesn't make the name clearer. The author sees
 the original observation and, only if the code gives cause for concern, the sentence
 “I think there's a design smell here.” Keep the investigation private.
@@ -30,7 +30,7 @@ particular decision. A single reader's assessment is partial.
 
 ## Software design
 
-Read the brief, constraints, exclusions and promised scope. Follow a real caller
+Read the brief, exclusions and promised scope. Independently [check project constraints](../principle-project-constraints/SKILL.md). Follow a real caller
 through the relevant modules at the base, then compare that path at the candidate.
 Summarize what changed with a source location on each side. Understand enough of
 the system to judge the change; don't write a project survey. The patch and its
