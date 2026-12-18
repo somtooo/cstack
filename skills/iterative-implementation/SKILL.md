@@ -80,6 +80,9 @@ As lead, follow the [review guide](references/slice-review.md) for every launch.
 Keep one conversation per role during implementation. Use [taking-feedback](../taking-feedback/SKILL.md)
 to investigate each finding. Tell the reviewer what changed, what you disagree
 with and why. Commit verified repairs and return to that conversation for rechecks.
+An `Architecture:` question calls for a fresh design comparison, not a list of
+local fixes. [Record the decision](references/implementation-record.md) before
+another review or acceptance. Replace the affected work if the comparison warrants it.
 Run `accepted` only on the revision actually reviewed.
 
 ## 6. Reconsider the finished feature

@@ -148,6 +148,32 @@ class ReportTests(unittest.TestCase):
         self.report['findings'] = [dict(id='D1', status='problem', sources=['a#L1','b#L1'],
                                         evidence='Both callers independently check the same permission.')]
 
+    def test_path_prefix_is_not_a_question(self):
+        checker['observation'](r'The caller strips the \\?\ prefix.')
+        with self.assertRaisesRegex(ValueError, 'questions'):
+            checker['observation'](r'Why strip the \\?\ prefix?')
+
+    def test_whole_design_assessment(self):
+        self.concern()
+        self.request['format'] = 'architecture'
+        self.report['context'] = dict(brief='Preserve the public contract.', sources=['a#L1'],
+                                      tradeoff='Callers must agree on the permission.')
+        def validate():
+            checker['check_survey'](self.report, self.request, '.')
+        with self.assertRaisesRegex(ValueError, 'base lacked'):
+            validate()
+        self.report['context']['gap'] = 'No permission checks existed.'
+        for field in ('loss', 'overhead'):
+            with self.assertRaisesRegex(ValueError, field):
+                validate()
+            self.report['concepts'][0][field] = 'A caller must check permission.'
+        self.report['principles']['architecture'] = ['D1']
+        validate()
+        self.assertIn('Architecture:', checker['render_findings'](self.report, Path('.')))
+        self.report['principles']['architecture'] = ['D2']
+        with self.assertRaisesRegex(ValueError, 'principle'):
+            validate()
+
     def test_freeze_concerns_and_links(self):
         self.concern()
         self.report['path'] = 'Move flow: reader to writer.'

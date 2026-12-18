@@ -29,7 +29,7 @@ PRESCRIPTION = re.compile(
 
 def observation(text):
     require(meaningful(text), 'missing observation')
-    require('?' not in text and not PRESCRIPTION.search(text),
+    require('?' not in text.replace('\\\\?\\', '') and not PRESCRIPTION.search(text),
             'observations only: no questions, recommendations or proposed fixes')
 
 
@@ -67,6 +67,8 @@ def render_findings(report, root):
         question = {'problem': 'Why does the design work this way?',
                     'risk': 'What makes this assumption safe?',
                     'ambiguity': 'Which requirement calls for this behavior?'}[status]
+        if finding['id'] in report.get('principles', {}).get('architecture', []):
+            question = 'Architecture: What makes this design worth its cost for the original request?'
         text = ' '.join(filter(None, (finding['evidence'], detail, question)))
         blocks.append(f"{finding['id']} · {locations}\n\n{text}")
     return '\n\n'.join(blocks) + '\n' if blocks else 'No open concerns.\n'
@@ -194,6 +196,9 @@ def check_map(report, request, root, disputed):
     for row in report['concepts']:
         for field in ('responsibility', 'precedent', 'obligations', 'check'):
             require(meaningful(row[field]), f'incomplete concept: {field}')
+        if request.get('format') == 'architecture':
+            for field in ('loss', 'overhead'):
+                require(meaningful(row.get(field)), f'incomplete concept: {field}')
         answer = (row['obligations'].strip(), row['check'].strip())
         require(answer not in answers, 'repeated concept assessment')
         answers.add(answer)
@@ -263,12 +268,14 @@ def check(report, request, role, root, *, first_reading=False):
         require(report.get(key) == expected, f'wrong {key}')
 
     if role == 'design':
-        if 'context' in report or request.get('format') == 'constraints':
+        if 'context' in report or request.get('format') in ('constraints', 'architecture'):
             context = report.get('context')
             require(isinstance(context, dict) and meaningful(context.get('brief'))
                     and meaningful(context.get('tradeoff')), 'explain the requirement and trade-off')
             require(isinstance(context.get('sources'), list) and (context['sources']
                     or meaningful(context.get('search'))), 'cite project constraints or explain the search')
+            if request.get('format') == 'architecture':
+                require(meaningful(context.get('gap')), 'explain what the base lacked')
             for anchor in context['sources']:
                 check_reference(root, request, anchor)
         require(set(report) - {'repair_coverage', 'context'} == {'role', 'base', 'head', 'path', 'before', 'after', 'findings', 'coverage', 'concepts', 'principles', 'investigations'},

@@ -157,6 +157,22 @@ Keep the returned reply descriptor. After investigating the findings, set `revie
 to an object with `reply` (that descriptor), `triage` (a descriptor for your
 resolution notes) and `disposition` (`no-blocking-findings` only when true).
 
+When `concerns.md` asks an `Architecture:` question, [reconsider the design](../../taking-feedback/SKILL.md)
+before making repairs. Before another launch or acceptance, put the decision in
+`review.reconsiderations`, keyed by phase, ID and the launch
+that first raised it (`final.D2@0001` for D2 in `launch-0001`). A closed question
+reopened later needs a new entry for that launch. An ongoing question does not.
+Give
+`learned` (what the implementation revealed), `evidence` (an artifact descriptor
+for the supporting observation, test or comparison; reuse existing evidence), `replacement`
+(what you'd build starting over), `repair` (how the current approach would meet
+the same requirements), `choice` (`retain` or `replace`) and `rationale` (compare
+ongoing costs against project constraints). If you independently arrive at the
+same design, explain why. If you choose replacement, commit the changed source
+before requesting another review or acceptance. No additional document or review round is needed.
+Carry those entries forward when replacing the reply, even after closure or a
+change of phase. Omit the field when no architectural objections were published.
+
 Give every finding, including closed ones, one line in those notes. Prefix IDs by
 phase. Use `verified`, `withdrawn`, `rejected`, `mechanical` or `deferred` (only for
 nonblocking product questions or out-of-scope work). Explain the evidence. If two

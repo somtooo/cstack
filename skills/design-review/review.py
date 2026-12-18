@@ -14,8 +14,8 @@ from uuid import uuid4
 SKILL = Path(__file__).resolve().parent
 MODEL = 'gemini-4-neon-high'
 ROLES = ('naming', 'design')
-FORMAT = 'constraints'
-TWO_STAGE_DESIGN = ('reconsidered', 'survey', 'smells', 'obligations', FORMAT)
+FORMAT = 'architecture'
+TWO_STAGE_DESIGN = ('reconsidered', 'survey', 'smells', 'obligations', 'constraints', FORMAT)
 TWO_STAGE_NAMING = ('investigation', 'interfaces', *TWO_STAGE_DESIGN)
 checker = runpy.run_path(str(SKILL / 'check-design-review.py'))
 require = checker['require']
@@ -51,7 +51,7 @@ def phase(mode):
     return 'final' if mode == 'full' else 'iterative'
 
 
-def records(directory):
+def records(directory, *, architecture=None):
     sessions, findings, history = {}, {}, []
     for index, path in enumerate(sorted(directory.glob('launch-*.json')), 1):
         require(path.name == f'launch-{index:04d}.json', 'incomplete launch history')
@@ -90,10 +90,20 @@ def records(directory):
                 require(trace_session(folder / 'trace.jsonl', True) == session, 'wrong trace session')
                 report = json.loads((folder / 'report.json').read_text())
                 rows = report['findings']
-                if role == 'design' and request.get('format') in ('smells', 'obligations', FORMAT):
+                if role == 'design' and request.get('format') in ('smells', 'obligations', 'constraints', FORMAT):
                     rows = list(checker['published_rows'](report, request['prior'][role]))
                 require(report['role'] == role and report['base'] == request['base'] and report['head'] == request['head']
                         and sorted(row['id'] for row in rows) == turn['findings'], 'swapped report')
+                if architecture is not None and role == 'design' and request.get('format') == FORMAT:
+                    previous = findings.get(key, {})
+                    for row in rows:
+                        identifier = row['id']
+                        if identifier not in report['principles']['architecture'] or row['status'] in ('resolved', 'withdrawn'):
+                            continue
+                        prefix = f'{key[0]}.{identifier}@'
+                        reopened = previous.get(identifier, (None,))[0] in ('resolved', 'withdrawn')
+                        if reopened or not any(name.startswith(prefix) for name in architecture):
+                            architecture[f'{prefix}{index:04d}'] = request['head']
                 findings[key] = {item['id']: (item['status'], report['head']) for item in rows}
         if request.get('format') in TWO_STAGE_NAMING:
             # A clean naming pass or failed draft can leave a reserved call unused.
@@ -347,7 +357,7 @@ def match_open_accessors(directory, history, mode, inventory):
         reply = json.loads((directory / f'reply-{index:04d}.json').read_text())
         if 'findings' not in reply['roles']['naming']:
             continue
-        if old.get('format') != FORMAT:
+        if old.get('format') not in ('constraints', FORMAT):
             return {}
         report = json.loads((directory / f'launch-{index:04d}/naming/report.json').read_text())
         active = {item['id'] for item in report['findings'] if item['status'] == 'ambiguity'}
@@ -374,7 +384,7 @@ def reviewer_input(request, r, filename, brief, responses):
             prompt += f"\nKeep these row IDs linked to their open N IDs for investigation: {request['pending_reads']}"
     else:
         template = dict(role=r, base=base, head=head, path='', before='', after='', findings=[],
-                        context=dict(brief='', sources=[], tradeoff=''),
+                        context=dict(brief='', sources=[], gap='', tradeoff=''),
                         coverage=request['inventory']['coverage'], concepts=[],
                         principles=dict.fromkeys(checker['PRINCIPLES']), investigations={})
         prompt = (f'You are the software design reviewer. First turn: record design smells as you read. Do not decide whether to accept them. Scope: {mode}. Follow the bundled instructions. '
@@ -403,10 +413,14 @@ def reviewer_input(request, r, filename, brief, responses):
 
 def launch_review(directory, mode, reason, *, root=None, base=None, head=None, brief=None, role=None,
                   binding=None, limit=None, call_limit=None, reassessment=None, progress=None, preservation=None,
-                  responses=None):
+                  responses=None, reviewed_count=None):
     directory = directory.resolve()
     require(reason.strip(), 'give a reason')
     history, sessions, previous = records(directory)
+    require(reviewed_count is None or reviewed_count == len(history),
+            'review history advanced; check the new findings before launching')
+    require(binding is not None or not any(item.get('binding') for item in history),
+            'continue a plan-bound review through the implementation launcher')
     roles = [role] if role else list(ROLES)
     require(not role or role in ROLES, 'invalid role')
     calls = 1 if mode == 'challenge' else 2 * len(roles)
@@ -487,14 +501,14 @@ def options(parser):
     parser.add_argument('--call-limit', type=int)
 
 
-def run(args, directory, mode, base, head, binding=None, requirements=None):
+def run(args, directory, mode, base, head, binding=None, requirements=None, reviewed_count=None):
     brief = args.brief.read_text()
     if requirements is not None:
         require(brief.strip() and requirements.strip(), 'empty requirements or review scope')
         brief = f'Original requirements:\n{requirements}\n\nAuthor scope (not additional requirements):\n{brief}'
     replies = {'design': args.design_reply.read_text()} if args.design_reply else {}
     return launch_review(directory, mode, args.reason, root=Path(args.root), base=base, head=head,
-                         brief=brief, role=args.role, binding=binding, responses=replies,
+                         brief=brief, role=args.role, binding=binding, responses=replies, reviewed_count=reviewed_count,
                          limit=args.limit, call_limit=args.call_limit, reassessment=args.reassessment,
                          progress=args.progress, preservation=args.preservation)
 

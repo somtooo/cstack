@@ -74,14 +74,14 @@ class PlanGateTests(unittest.TestCase):
         self.manifest['evidence_runs'][0]['snapshot'] = self.manifest['snapshot']
         self.seal()
 
-    def commit_feature(self):
-        (self.root/'source.rs').write_text('fn operation() { println!("done"); }\n')
+    def commit_feature(self, message="done"):
+        (self.root/'source.rs').write_text('fn operation() { println!("done"); }\n'.replace("done", message))
         subprocess.run(['git','-c','core.hooksPath=/dev/null','commit','-qam','Feature'],
                        cwd=self.root, check=True, env={**os.environ,'GIT_EDITOR':'true'})
         self.capture()
 
-    def record_review(self, mode='focused'):
-        self.commit_feature()
+    def record_review(self, mode='focused', message='done'):
+        self.commit_feature(message)
         fixture = Path(gate.__file__).resolve().parents[2]/'design-review/test_review.py'
         with patch.dict(os.environ, runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)):
             result = gate.runner['launch_review'](Path(self.manifest['review_history']), mode, 'Review',
@@ -114,6 +114,47 @@ class PlanGateTests(unittest.TestCase):
                     self.check('accepted', selected)
             else:
                 self.check('accepted', selected)
+
+    def test_replacement_requires_new_source_but_retaining_does_not(self):
+        with patch.dict(os.environ, ISSUE='design', ARCH='1'):
+            self.record_review()
+        decision = dict(evidence=gate.descriptor(self.proof), learned='One writer owns completion.', replacement='Keep one writer.',
+                        repair='Keep one writer.', choice='replace', rationale='No second path is needed.')
+        self.manifest['review']['reconsiderations'] = {'iterative.D1@0001': decision}
+        with self.rejected('changed candidate'):
+            gate.reviewed_history(self.manifest)
+        decision['choice'] = 'retain'
+        gate.reviewed_history(self.manifest)
+        decision.pop('evidence')
+        with self.rejected('artifact'):
+            gate.reviewed_history(self.manifest)
+
+    def test_architecture_objection_survives_closure(self):
+        with patch.dict(os.environ, ISSUE='design', ARCH='1'):
+            self.record_review()
+        with self.rejected('iterative.D1'):
+            gate.reviewed_history(self.manifest)
+        with patch.dict(os.environ, RESOLVE='design'):
+            self.record_review('focused', 'complete')
+        notes = self.proof.parent / 'triage.md'
+        notes.write_text('iterative.D1: verified The caller no longer repeats the rule.')
+        self.manifest['review']['triage'] = gate.descriptor(notes)
+        with self.rejected('iterative.D1'):
+            gate.check_resolutions(self.manifest, self.proof.parent, 'A', False)
+        decision = dict(evidence=gate.descriptor(self.proof), learned='The operation already owns logging.', replacement='Use its completion event.',
+                        repair='Keep a second notification path.', choice='replace')
+        self.manifest['review']['reconsiderations'] = {'iterative.D1@0001': decision}
+        with self.rejected('rationale'):
+            gate.reviewed_history(self.manifest)
+        decision['rationale'] = 'One notification path avoids a second writer.'
+        self.check('accepted', 'A')
+        self.commit_feature()
+        gate.reviewed_history(self.manifest)
+
+    def test_false_premise_is_not_an_architecture_objection(self):
+        with patch.dict(os.environ, ISSUE='design', ARCH='1', MISTAKE='1'):
+            self.record_review()
+        gate.reviewed_history(self.manifest)
 
     def test_cannot_accept_focused_as_full(self):
         self.record_review()

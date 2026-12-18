@@ -34,7 +34,9 @@ Read the brief, exclusions and promised scope. Independently [check project cons
 through the relevant modules at the base, then compare that path at the candidate.
 Summarize what changed with a source location on each side. Understand enough of
 the system to judge the change; don't write a project survey. The patch and its
-tests are not new requirements.
+tests are not new requirements. Before getting absorbed in individual functions,
+compare the whole design with what was missing. Flag disproportionate machinery
+under `architecture`, even when each part works.
 
 Follow the [software design guide](references/software-design.md). Read every
 changed operation. First trace how the feature works. Then follow each interface

@@ -47,14 +47,14 @@ receive the revised inventory, never a defense of the implementation. To retry o
 question on the **same** final revision, use `--final --role design` or `--final --role naming`.
 This costs another round. A partial reply alone cannot pass:
 the other reader must already have completed the identical range, brief and plan.
-If any of those change, request both roles again. Reviews predating the constraint and accessor checks still count against the budget but cannot certify the new format or supply its sibling. Finish an
+If any of those change, request both roles again. Reviews predating the whole-design check still count against the budget but cannot certify the new format or supply its sibling. Finish an
 in-progress review with its original version or, within budget, request a new pair.
 
 For a standalone assessment without an implementation plan use
 [review.py](../../design-review/review.py) with `--root`, `--history`, `--base`,
 `--brief` and `--reason`. It defaults to full unless you specify one role. Use `--mode full --role design`
 for a single final design follow-up.
-For standalone review include the user requirements in the brief. It cannot certify a plan. Both routes use the same budget and report checks.
+For standalone review include the user requirements in the brief. Standalone reviews have no author ledger: they cannot certify a plan or resume its history. Both routes use the same budget and report checks.
 
 ## Count rounds and calls separately
 
@@ -82,6 +82,7 @@ attempt still counts. If the launcher itself died before writing a reply,
 confirm both processes have stopped, then run `python3 ../design-review/review.py --recover /evidence/reviews`
 to retain completed turns and mark the rest interrupted. Never retry silently or accept a partial pair.
 [Investigate the claims](../../taking-feedback/SKILL.md) and verify changes yourself.
-Respond by ID with evidence, including disagreements. Use the
+Respond by ID with evidence, including disagreements. Keep the architecture
+comparisons in the plan, not just in a reply to the reviewer. Use the
 [implementation record](implementation-record.md) to account for all IDs. Don't
 buy another round just to acknowledge a mechanical correction.

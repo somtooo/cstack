@@ -19,7 +19,7 @@ keeping an earlier observation unchanged. Each value has:
 
 - `sources`: source anchors (`base:` for base-only lines), including the caller or
   counterevidence. Cite both ends of an established behavioral path.
-- `evidence`: private explanation of what you traced and what remains uncertain.
+- `evidence`: a short summary of source facts and verification limits.
 - Optionally `detail`: one public line, at most 200 characters. Add a fact only
   if it changes what the author learns. Check it at every site you name. Don't
   restate the question, speculate, recommend a fix or describe alternatives.

@@ -62,6 +62,14 @@ For example, check which scenarios a shared test helper would have to preserve.
 
 ## 3. Choose the repair
 
+If the reviewer questions the architecture, don't start by patching the examples.
+Assume none of your implementation has to survive. Given the original request,
+project constraints and what building taught you, what would you build now?
+Compare that complete design with repairing what you have. Ignore sunk effort;
+compare what the next engineer will have to maintain. If the replacement wins,
+discard the affected implementation, not the requirements or useful behavioral
+tests. If you keep it, explain what earns the cost.
+
 First consider deleting unnecessary behavior or [reusing an existing operation](../principle-reuse-before-you-build/SKILL.md). A
 local correction is enough if it enforces the rule wherever it applies. If callers
 must coordinate to keep it true, use [architect](../architect/SKILL.md) to reconsider

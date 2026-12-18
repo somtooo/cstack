@@ -182,11 +182,38 @@ def binding(manifest, directory, selected_slice):
     return {'plan': plan_digest(manifest, directory), 'slice': selected_slice, 'snapshot': manifest['snapshot']}
 
 
+def reviewed_history(manifest):
+    # Keep objections across phases and rechecks, even when the latest report closes them.
+    challenged = {}
+    history = runner['records'](Path(manifest['review_history']).resolve(), architecture=challenged)
+    review = manifest.get('review') or {}
+    require(isinstance(review, dict), 'invalid review record')
+    decisions = review.get('reconsiderations', {})
+    require(isinstance(decisions, dict) and decisions.keys() == challenged.keys(),
+            f'reconsider each architecture objection: {sorted(challenged)}')
+    for key, decision in decisions.items():
+        require(isinstance(decision, dict), f'{key}: expected an architecture decision')
+        for field in ('learned', 'replacement', 'repair', 'rationale'):
+            require(substantive(decision.get(field)), f'{key}: explain {field}')
+        require(decision.get('choice') in ('retain', 'replace'), f'{key}: record the choice')
+        artifact(decision.get('evidence'))
+        if decision['choice'] == 'replace':
+            snapshot = manifest['snapshot']
+            # A later decision may restore the original design after a reviewed replacement.
+            launch = int(key.partition('@')[2])
+            revisions = [item['head'] for item in history[0][launch:] if item.get('binding')]
+            revisions.append(snapshot['head'])
+            original = git(snapshot['root'], 'rev-parse', challenged[key] + '^{tree}')
+            require(any(git(snapshot['root'], 'rev-parse', head + '^{tree}') != original for head in revisions),
+                    f'{key}: replacement requires a changed candidate')
+    return history
+
+
 def check_resolutions(manifest, directory, selected_slice, final):
     review = manifest.get('review')
     require(isinstance(review, dict), 'missing independent review')
     history = Path(manifest['review_history']).resolve()
-    launches, _, findings = runner['records'](history)
+    launches, _, findings = reviewed_history(manifest)
     require(launches and launches[-1]['mode'] == ('full' if final else 'focused'), 'wrong review scope')
     launch = launches[-1]
     require(launch.get('format') == runner['FORMAT'], 'review predates required design assessment')
@@ -369,12 +396,13 @@ def main():
                                                                stdout=sys.stderr if arguments.command == 'review' else None)
             check(manifest, arguments.manifest, arguments.root, arguments.stage, arguments.slice, arguments.final)
             if arguments.command == 'review':
+                launches, _, _ = reviewed_history(manifest)
                 requirements = json.loads(Path(decision_path).read_text())['decision']['requirements']
                 original = Path(artifact(requirements)).read_text()
                 result = runner['run'](arguments, Path(manifest['review_history']),
                                        'full' if arguments.final else 'focused', manifest['feature_base'],
                                        manifest['snapshot']['head'], binding(manifest, arguments.manifest.parent, arguments.slice),
-                                       requirements=original)
+                                       requirements=original, reviewed_count=len(launches))
                 print(json.dumps(result))
                 return 0
             if arguments.receipt:

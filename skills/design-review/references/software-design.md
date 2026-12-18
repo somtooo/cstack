@@ -7,6 +7,12 @@ its callers. Establish who owns the data, what existing operations guarantee and
 what constraints matter. Compare the same action in the candidate. A test or a
 workaround doesn't establish a new requirement.
 
+Before examining individual operations, read the complete diff against the
+original request. What was actually missing? Which costs follow from the request
+and which follow from the chosen design? Trace how one new responsibility leads
+to another. Record any whole-design concern under `architecture` now. A reason
+for each part doesn't explain why the system needs all of them together.
+
 ## Account for the complete change
 
 Read every changed file, including tests, configuration, docs and deleted code.
@@ -29,7 +35,9 @@ entry points. Check which instances shared hooks affect. Cite each relevant site
 Use the principles to spot costs, not to fill a quota. For each concern, name
 what someone has to know, keep in sync, wait for, or explain to a user. A call,
 branch or allocation isn't suspicious just because you can describe it. Compare
-it to what the same task required before the change.
+it to what the same task required before the change. When new code overrides
+an existing result, follow how the original operation produced it. What other
+work now keeps the override up to date?
 
 ## Follow the interfaces
 

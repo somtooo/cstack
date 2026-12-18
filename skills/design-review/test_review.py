@@ -82,11 +82,11 @@ if role == 'design':
         report['investigations'] = {item['id']:dict(sources=['source.rs#L1'], evidence='The caller still repeats the rule.') for item in report['findings']}
         if os.getenv('MISTAKE'):
             report['investigations']['D1']['mistake'] = dict(premise='The caller repeats', contradiction='The caller delegates the entire check.')
-    report['context'] = dict(brief='Complete the operation.', sources=['source.rs#L1'], tradeoff='The caller owns completion.')
+    report['context'] = dict(brief='Complete the operation.', sources=['source.rs#L1'], gap='No completion signal.', tradeoff='The caller owns completion.')
     concerns = [item['id'] for item in report['findings'] if item['status']=='ambiguity']
-    report['principles'] = {key: concerns if key=='scope' else [] for key in report['principles']}
+    report['principles'] = {key: concerns if key==('architecture' if os.getenv('ARCH') else 'scope') else [] for key in report['principles']}
     report['concepts'] = [dict(responsibility='The caller owns completion.', obligations='One caller logs completion.',
-        maintenance=[], check='Other paths are unchanged.', sources=['source.rs#L1'], no_caller='This fixture has no callers.', units=[unit['id'] for unit in report['coverage']],
+        loss='The user sees no completion.', overhead='Only a log message.', maintenance=[], check='Other paths are unchanged.', sources=['source.rs#L1'], no_caller='This fixture has no callers.', units=[unit['id'] for unit in report['coverage']],
         guards=[], precedent='The base logs nothing.',
         concerns=concerns)]
     for finding in report['findings']:
@@ -129,6 +129,24 @@ class RunnerTests(unittest.TestCase):
     def launch(self, mode='full', **options):
         return runner['launch_review'](self.history, mode, 'Review ownership', root=self.root,
             base=self.base, head=self.head, brief='Complete an operation', **options)
+
+    def test_reopened_architecture_question_requires_a_fresh_answer(self):
+        with patch.dict(os.environ, ISSUE='design', ARCH='1'):
+            self.launch()
+        with patch.dict(os.environ, RESOLVE='design'):
+            self.launch()
+        with patch.dict(os.environ, ISSUE='design', ARCH='1'):
+            self.launch(reassessment='New evidence from the second caller.')
+        objections = {}
+        runner['records'](self.history, architecture=objections)
+        self.assertEqual(set(objections), {'final.D1@0001', 'final.D1@0003'})
+
+    def test_standalone_cannot_resume_plan_history(self):
+        self.launch(binding={'plan': 'original'})
+        with self.assertRaisesRegex(ValueError, 'history advanced'):
+            self.launch(binding={'plan': 'original'}, reviewed_count=0)
+        with self.assertRaisesRegex(ValueError, 'plan-bound'):
+            self.launch()
 
     def test_pair_resume_and_fresh_final(self):
         self.launch('focused', role='design')

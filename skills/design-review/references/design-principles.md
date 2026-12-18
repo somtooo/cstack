@@ -4,6 +4,14 @@ Start with what the product promises. A design can meet every requirement and
 still make the next change unnecessarily difficult. Look for these signs in
 real callers. A sign is a reason to ask a question, not a demand to rewrite code.
 
+## architecture — Does the whole solution earn its cost?
+
+Set aside the proposal. Compare what the system lacked with the state, coordination
+and shared code the change adds. Look for work needed only to support another new
+mechanism. When that burden seems disproportionate or cuts against a project
+constraint, raise the decision itself, not just its local symptoms. A feature can
+stay entirely in scope and still cost too much to maintain.
+
 ## scope — Who asked for this behavior?
 
 [Start with the person using it](../../principle-experience-first/SKILL.md).
