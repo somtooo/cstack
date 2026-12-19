@@ -108,11 +108,19 @@ def check_read_citation(row, symbol, root, head):
 
 def check_investigation(rows, report, root, request):
     expected = {row['id']: row for row in report['audit'] if row.get('finding')}
+    closures = {item['id']: item['status'] for item in report['findings']
+                if item['status'] in ('resolved', 'withdrawn')}
     require(isinstance(rows, list), 'expected private naming evidence')
     smells = set()
     confirmed = set()
     symbols = {item['id']: item for item in request['inventory']['symbols']}
     for row in rows:
+        if row['id'] in closures:
+            require(closures.pop(row['id']) == row.get('status') and meaningful(row.get('evidence'))
+                    and isinstance(row.get('sources'), list) and row['sources'], 'verify the naming closure')
+            for source in row['sources']:
+                check_reference(root, request, source)
+            continue
         original = expected.pop(row['id'], None)
         require(original and type(row.get('smell')) is bool and meaningful(row.get('evidence')),
                 'missing or duplicate investigation or invalid verdict')
@@ -131,6 +139,7 @@ def check_investigation(rows, report, root, request):
             require('stored_read' not in row, 'a naming ambiguity cannot be cleared by source')
         if row['smell']:
             smells.add(original['finding'])
+    require(not closures, f'unverified naming closures: {sorted(closures)}')
     require(not expected, f'uninvestigated names: {sorted(expected)}')
     # Never publish a provisional objection to an ordinary read. Keep prior IDs for rechecks.
     report['findings'] = [item for item in report['findings']
@@ -196,7 +205,7 @@ def check_map(report, request, root, disputed):
     for row in report['concepts']:
         for field in ('responsibility', 'precedent', 'obligations', 'check'):
             require(meaningful(row[field]), f'incomplete concept: {field}')
-        if request.get('format') == 'architecture':
+        if request.get('format') in ('architecture', 'paired'):
             for field in ('loss', 'overhead'):
                 require(meaningful(row.get(field)), f'incomplete concept: {field}')
         answer = (row['obligations'].strip(), row['check'].strip())
@@ -268,13 +277,13 @@ def check(report, request, role, root, *, first_reading=False):
         require(report.get(key) == expected, f'wrong {key}')
 
     if role == 'design':
-        if 'context' in report or request.get('format') in ('constraints', 'architecture'):
+        if 'context' in report or request.get('format') in ('constraints', 'architecture', 'paired'):
             context = report.get('context')
             require(isinstance(context, dict) and meaningful(context.get('brief'))
                     and meaningful(context.get('tradeoff')), 'explain the requirement and trade-off')
             require(isinstance(context.get('sources'), list) and (context['sources']
                     or meaningful(context.get('search'))), 'cite project constraints or explain the search')
-            if request.get('format') == 'architecture':
+            if request.get('format') in ('architecture', 'paired'):
                 require(meaningful(context.get('gap')), 'explain what the base lacked')
             for anchor in context['sources']:
                 check_reference(root, request, anchor)

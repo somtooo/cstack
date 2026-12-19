@@ -32,6 +32,11 @@ early. Building it will reveal things you couldn't know when you wrote it.
 Change the design when the evidence warrants it. Keep the original proposal so
 another engineer can see what you learned and why you changed course.
 
+The second design should benefit from everything you learned building the first,
+without inheriting any obligation to preserve it. Go back to the original system.
+What would still be missing if you threw out your entire implementation? Keep
+the discoveries, working examples and tests that describe what users need.
+
 Try the result while it's still cheap to change. If every correction makes the
 next one harder, step back. Knowing what you know now, would you still build
 it this way? Sometimes the most useful thing to keep from the first attempt

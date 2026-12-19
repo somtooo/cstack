@@ -38,7 +38,7 @@ system, use [blast-radius](../blast-radius/SKILL.md).
 If a wrong assumption would force a redesign or put user data at risk, the lead
 agent may spend one authorized review on [challenge-design](../challenge-design/SKILL.md).
 Skip it for routine work. [Record the launch](../iterative-implementation/references/slice-review.md)
-against the feature budget. Use a fresh session, preferably a different model.
+separately from the four implementation rounds. Use a fresh session, preferably a different model.
 
 Give the challenger the original request, constraints and source revision first.
 Ask them to trace the existing behavior before you send the draft and experiment

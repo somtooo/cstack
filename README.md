@@ -43,10 +43,15 @@ reads the change against the brief and compares how callers handle each
 responsibility. It records what looks wrong before investigating each concern.
 A factual mistake can be withdrawn. A real maintenance cost still reaches the
 author, even when the reviewer understands why the code works that way.
-A pair needs up to four calls across the two sessions.
-Both report concerns without recommending fixes. The author decides what to change and runs
-the tests. Corrections go back to the same readers. If an early decision needs
-a focused review, the final pair still starts fresh.
+Both report concerns without recommending fixes. The author verifies the work.
+Every changed revision goes back to the same two readers in parallel. A round
+counts only when both finish. Stop after four completed rounds, or sooner if
+the user set a lower limit.
+
+When a review challenges the architecture, the author goes back to the original
+code with everything learned from building the feature. They write a new proposal
+before patching symptoms. The old plan stays on record, but none of its design
+has to survive.
 
 The [review launcher](skills/iterative-implementation/references/slice-review.md)
 needs `agy` with Neon High access and `uv` for the Rust and Python change inventory.

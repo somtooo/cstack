@@ -19,7 +19,8 @@ requested scope. Give it the original requirements, design, checkout, feature ba
 reviewers or spending. Pass along the review history if you used a design challenge.
 Let implementation improve the design. Verify and commit each slice, resolve
 feedback and review the complete change independently. Resume that work if interrupted rather
-than starting a new plan or buying another review.
+than resetting its history. A new design can replace the implementation without
+starting a new delivery.
 
 ## 3. Hand over the change
 

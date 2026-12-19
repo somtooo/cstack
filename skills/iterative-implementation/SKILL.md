@@ -80,9 +80,11 @@ As lead, follow the [review guide](references/slice-review.md) for every launch.
 Keep one conversation per role during implementation. Use [taking-feedback](../taking-feedback/SKILL.md)
 to investigate each finding. Tell the reviewer what changed, what you disagree
 with and why. Commit verified repairs and return to that conversation for rechecks.
-An `Architecture:` question calls for a fresh design comparison, not a list of
-local fixes. [Record the decision](references/implementation-record.md) before
-another review or acceptance. Replace the affected work if the comparison warrants it.
+An `Architecture:` question means stop before repairs. Rerun [Architect](../architect/SKILL.md)
+from the feature base. [Record the new proposal](references/implementation-record.md)
+with `replan`. You may discard every part of the implementation. If you do,
+replace it in the same checkout and review history, preserving unrelated work,
+the requirements and useful tests. Repeat when another decision is challenged.
 Run `accepted` only on the revision actually reviewed.
 
 ## 6. Reconsider the finished feature
@@ -93,13 +95,12 @@ that became permanent and rules several callers have to remember.
 
 Finish necessary cleanup, including tests, names, documentation and obsolete code.
 Run integration checks and `ready --final`. Start an independent **full** review
-of the entire range. Start fresh naming and software design sessions in parallel.
-The launcher gives the naming reader source and the brief only after it flags
-ambiguous declarations. Reconcile disagreements against
-the code and requirements. Resume the final pair for substantive corrections. Renew affected checks and run
-`accepted --final` on the reviewed source.
+of the entire range. Use the same two sessions if a checkpoint already ran.
+After any edit, even a rename, verify and commit the change and resume both
+reviewers in parallel. If nothing changed, resolve disagreements on the evidence
+and run `accepted --final` on the exact reviewed source. If four rounds finish
+without acceptance, report what remains, including any unreviewed changes.
 
-If only mechanical edits follow, keep that acceptance and run `ready --final` on the
-cleaned source. Identify exactly what was self-reviewed. Report commits, decisions,
+Report commits, decisions,
 checks and remaining limits. A blocked required check is not a pass. Push or open
 PRs only when authorized.

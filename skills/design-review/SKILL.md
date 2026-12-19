@@ -25,8 +25,8 @@ the original observation and, only if the code gives cause for concern, the sent
 “I think there's a design smell here.” Keep the investigation private.
 
 Only the lead [launches reviews](../iterative-implementation/references/slice-review.md).
-A full review needs both roles on the entire range. A focused review examines a
-particular decision. A single reader's assessment is partial.
+Every round needs both roles in parallel. Keep the same two sessions through
+focused checkpoints, the full review and repairs. Only a complete pair counts.
 
 ## Software design
 

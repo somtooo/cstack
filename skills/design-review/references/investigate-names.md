@@ -19,7 +19,12 @@ reason the apparent split might be necessary.
 A name can be confusing even when the design is sound. Mark a design smell only
 when the code gives you a concrete reason to suspect one. Don't invent a bug.
 
-Complete the supplied private JSON array. Keep one row per numeric `id`. Add:
+Complete the supplied private JSON array. For a closure row with a string ID
+such as `N1`, keep `id` and `status`. Add `evidence` explaining what verified
+the closure and `sources` citing the revision or a `base:path#L23` anchor if
+the declaration disappeared. Don't certify an unverified closure.
+
+For flagged names, keep one row per numeric `id`. Add:
 
 - `sources`: candidate anchors like `src/file.rs#L23` relative to `source/`,
   including the declaration and a separate caller or assertion. If there is only

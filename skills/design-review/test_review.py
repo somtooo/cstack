@@ -25,6 +25,9 @@ if investigation.exists():
     assert (root/'source/.git').is_dir() and not (root/'blind.json').exists()
     rows = json.loads(investigation.read_text())
     for row in rows:
+        if 'status' in row:
+            row.update(sources=['source.rs#L1'], evidence='The revised declaration names the operation.')
+            continue
         row.update(sources=[row['anchor']], no_caller='No caller in this fixture.', evidence='Private ownership details.', smell=not bool(os.getenv('CLEAR')))
     if os.getenv('ACCESSOR'):
         rows[0]['stored_read'] = bool(os.getenv('CLEAR'))
@@ -68,7 +71,7 @@ if os.getenv('ISSUE') == role:
     if role == 'naming':
         report['audit'][0].update(verdict='ambiguity', finding='N1')
     report['findings'] = [dict(id=role[0].upper()+'1', status='ambiguity',
-        evidence='The caller repeats this rule.')]
+        evidence=os.getenv('OBSERVATION', 'The caller repeats this rule.'))]
 if role == 'naming' and os.getenv('ACCESSOR'):
     report['audit'][0]['verdict'] = 'accessor'
 if os.getenv('RESOLVE') == role:
@@ -133,13 +136,25 @@ class RunnerTests(unittest.TestCase):
     def test_reopened_architecture_question_requires_a_fresh_answer(self):
         with patch.dict(os.environ, ISSUE='design', ARCH='1'):
             self.launch()
+        self.head = self.commit('fn repaired() {}')
         with patch.dict(os.environ, RESOLVE='design'):
             self.launch()
+        self.head = self.commit('fn regressed() {}')
         with patch.dict(os.environ, ISSUE='design', ARCH='1'):
-            self.launch(reassessment='New evidence from the second caller.')
+            self.launch()
         objections = {}
         runner['records'](self.history, architecture=objections)
-        self.assertEqual(set(objections), {'final.D1@0001', 'final.D1@0003'})
+        self.assertEqual(set(objections), {'review.D1@0001', 'review.D1@0003'})
+
+    def test_identical_open_objection_keeps_the_original_comparison(self):
+        with patch.dict(os.environ, ISSUE='design', ARCH='1'):
+            self.launch()
+            self.head = self.commit('fn revised() {}')
+            self.launch()
+        objections = {}
+        history, _, _ = runner['records'](self.history, architecture=objections)
+        self.assertEqual(set(objections), {'review.D1@0001'})
+        self.assertEqual(history[-1]['active_architecture'], ['D1'])
 
     def test_standalone_cannot_resume_plan_history(self):
         self.launch(binding={'plan': 'original'})
@@ -148,14 +163,14 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'plan-bound'):
             self.launch()
 
-    def test_pair_resume_and_fresh_final(self):
-        self.launch('focused', role='design')
+    def test_pair_resumes_across_scopes(self):
+        self.launch('focused')
         self.launch()
         self.head = self.commit('fn corrected() {}')
-        self.launch(reassessment='Reconsider the original owner', responses={'design':'Revised ownership'})
+        self.launch(responses={'design':'Revised ownership'})
         history, sessions, _ = runner['records'](self.history)
-        self.assertEqual(len(sessions), 3)
-        self.assertEqual(history[-1]['resume'], {'naming':'final-naming', 'design':'final-design'})
+        self.assertEqual(len(sessions), 2)
+        self.assertEqual(history[-1]['resume'], {'naming':'review-naming', 'design':'review-design'})
         self.assertIn('consequences of each repair', (self.history/'launch-0003/design/prompt').read_text())
         self.assertNotIn('Revised ownership', (self.history/'launch-0003/naming/prompt').read_text())
         self.assertEqual(history[-1]['head'], self.head)
@@ -165,7 +180,7 @@ class RunnerTests(unittest.TestCase):
             self.launch()
         _, sessions, findings = runner['records'](self.history)
         self.assertEqual(len(sessions), 2)
-        self.assertEqual(set(findings), {('final','naming')})
+        self.assertFalse(findings)
         with patch.dict(os.environ, WRONG='design'), self.assertRaisesRegex(ValueError, 'unexpected conversation'):
             self.launch()
         self.assertEqual(len(runner['records'](self.history)[0]), 2)
@@ -173,14 +188,14 @@ class RunnerTests(unittest.TestCase):
     def test_dirty_clone_retained_and_replaced(self):
         with patch.dict(os.environ, DIRTY='design'), self.assertRaisesRegex(ValueError, 'clean committed'):
             self.launch()
-        self.assertTrue((self.history/'launch-0001/design/draft.json').is_file())
-        self.launch(role='design')
-        self.assertEqual(len(list(self.history.glob('final-design-retained-*/ignored.bin'))), 1)
-        self.assertFalse((self.history/'final-design/ignored.bin').exists())
+        self.assertTrue((self.history/'launch-0001/design/incomplete.json').is_file())
+        self.launch()
+        self.assertEqual(len(list(self.history.glob('review-design-retained-*/ignored.bin'))), 1)
+        self.assertFalse((self.history/'review-design/ignored.bin').exists())
 
     def test_name_inventory_only_and_locations_restored(self):
         with patch.dict(os.environ, ISSUE='naming'):
-            self.launch('focused', role='naming')
+            self.launch('focused')
         report = json.loads((self.history/'launch-0001/naming/report.json').read_text())
         self.assertEqual(report['findings'][0]['sources'], ['source.rs#L1'])
         self.assertEqual(report['head'], self.head)
@@ -190,46 +205,63 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'changed naming evidence'):
             runner['records'](self.history)
         note.write_text(runner['checker']['render_findings'](report, self.root))
-        with self.assertRaisesRegex(ValueError, 'only receive'):
-            self.launch('focused', role='naming', responses={'naming':'Here is the implementation'})
+        with patch.dict(os.environ, ISSUE='naming'):
+            self.head = self.commit('fn new_name() {}')
+            self.launch('focused', responses={'naming':'Here is the implementation'})
+        second = self.history/'launch-0002/naming'
+        self.assertNotIn('Here is the implementation', (second/'prompt').read_text())
+        self.assertIn('Here is the implementation', (second/'investigate.prompt').read_text())
+
+    def test_closing_name_still_receives_reply_after_first_reading(self):
+        with patch.dict(os.environ, ISSUE='naming'):
+            self.launch()
+        self.head = self.commit('fn deliver() {}')
+        with patch.dict(os.environ, RESOLVE='naming', OMIT='1'), self.assertRaisesRegex(ValueError, 'unverified naming closures'):
+            self.launch(responses={'naming':'Investigated the original concern'})
+        self.launch(responses={'naming':'Investigated the original concern'})
+        folder = self.history/'launch-0003/naming'
+        self.assertNotIn('original concern', (folder/'prompt').read_text())
+        self.assertIn('original concern', (folder/'investigate.prompt').read_text())
+        runner['records'](self.history)
 
     def test_unverified_accessor_cannot_disappear_on_recheck(self):
         self.head = self.commit('impl Reader { fn price(&self) -> i32 {\nself.value * 2\n} }')
         with patch.dict(os.environ, ISSUE='naming', ACCESSOR='1'):
-            self.launch('focused', role='naming')
+            self.launch('focused')
         self.git('mv', 'source.rs', 'prices.rs')
         self.head = self.commit('')
         with patch.dict(os.environ, RESOLVE='naming'), self.assertRaisesRegex(ValueError, 'same possible accessor'):
-            self.launch('focused', role='naming')
+            self.launch('focused')
 
     def test_stored_read_requires_matching_source(self):
         self.head = self.commit('impl Reader { fn price(&self) -> i32 {\nself.value * 2\n} }')
         with patch.dict(os.environ, ISSUE='naming', ACCESSOR='1', CLEAR='1'):
             with patch.dict(os.environ, OMIT_READ='1'), self.assertRaisesRegex(ValueError, 'cite the read'):
-                self.launch('focused', role='naming')
+                self.launch('focused')
             with self.assertRaisesRegex(ValueError, 'quote the stored read'):
-                self.launch('focused', role='naming')
+                self.launch('focused')
 
     def test_only_verified_reads_clear_provisional_objections(self):
         self.head = self.commit('impl Reader { fn price(&self) -> i32 {\nself.value\n} }')
         with patch.dict(os.environ, ISSUE='naming', ACCESSOR='1', CLEAR='1'):
-            self.launch('focused', role='naming')
-        self.assertEqual(runner['records'](self.history)[2]['iterative','naming'], {})
+            self.launch('focused')
+        self.assertEqual(runner['records'](self.history)[2]['review','naming'], {})
         self.head = self.commit('impl Reader { fn price(&self) -> i32 {\nself.value * 2\n} }')
         with patch.dict(os.environ, ISSUE='naming', ACCESSOR='1'):
-            self.launch('focused', role='naming')
-        self.assertEqual(runner['records'](self.history)[2]['iterative','naming']['N1'][0], 'ambiguity')
+            self.launch('focused')
+        self.assertEqual(runner['records'](self.history)[2]['review','naming']['N1'][0], 'ambiguity')
         self.head = self.commit('impl Reader { fn price(&self) -> i32 {\nself.value\n} }')
         with patch.dict(os.environ, ISSUE='naming', ACCESSOR='1', CLEAR='1'):
-            self.launch('focused', role='naming', reassessment='Recheck the revised property.')
-        self.assertEqual(runner['records'](self.history)[2]['iterative','naming']['N1'][0], 'resolved')
+            self.launch('focused')
+        self.assertEqual(runner['records'](self.history)[2]['review','naming']['N1'][0], 'resolved')
 
-    def test_actual_calls_and_private_verdict(self):
-        self.launch(call_limit=5)
+    def test_rounds_and_private_verdict(self):
+        self.launch()
         self.assertFalse((self.history/'launch-0001/naming/investigate.jsonl').exists())
+        self.head = self.commit('fn changed_again() {}')
         with patch.dict(os.environ, ISSUE='naming', CLEAR='1'):
-            self.launch(role='naming')
-        self.assertEqual([r['calls'] for r in runner['records'](self.history)[0]], [3, 2])
+            self.launch()
+        self.assertEqual([r['round'] for r in runner['records'](self.history)[0]], [1, 2])
         folder = self.history/'launch-0002/naming'
         self.assertTrue((folder/'concerns.md').read_text().endswith('The caller repeats this rule.\n'))
         (folder/'blind.json').write_text('{}')
@@ -238,20 +270,40 @@ class RunnerTests(unittest.TestCase):
 
     def test_investigation_rejects_stray_output(self):
         with patch.dict(os.environ, ISSUE='naming', STRAY='1'), self.assertRaisesRegex(ValueError, 'unexpected files'):
-            self.launch('focused', role='naming')
+            self.launch('focused')
         self.assertFalse(runner['records'](self.history)[2])
+
+    def test_checkout_failure_cannot_erase_a_blind_verdict(self):
+        prepare = runner['prepare']
+
+        def fail_source(root, checkout, head):
+            if checkout.name == 'review-naming-source':
+                raise OSError('temporary checkout failure')
+            prepare(root, checkout, head)
+
+        with patch.dict(runner['launch_review'].__globals__, prepare=fail_source), patch.dict(os.environ, ISSUE='naming'):
+            with self.assertRaisesRegex(ValueError, 'temporary checkout failure'):
+                self.launch()
+        self.launch()
+        self.assertIn('N1', runner['records'](self.history)[2]['review','naming'])
 
     def test_failed_investigation_is_not_a_review(self):
         for flag, message in [('SWAP', 'wrong investigation session'), ('OMIT', 'uninvestigated')]:
             with patch.dict(os.environ, ISSUE='naming', **{flag:'1'}), self.assertRaisesRegex(ValueError, message):
-                self.launch('focused', role='naming')
+                self.launch('focused')
             history, sessions, findings = runner['records'](self.history)
-            self.assertEqual(history[-1]['calls'], 2)
-            self.assertEqual(sessions['iterative','naming'], 'iterative-naming')
+            self.assertFalse(history[-1]['complete'])
+            self.assertEqual(sessions['review','naming'], 'review-naming')
             self.assertFalse(findings)
+
+        self.launch('focused')
+        self.assertIn('N1', runner['records'](self.history)[2]['review','naming'])
+        self.assertEqual((self.history/'launch-0001/naming/blind.json').read_bytes(),
+                         (self.history/'launch-0003/naming/blind.json').read_bytes())
 
     def test_recovery_preserves_original_session(self):
         self.launch()
+        self.head = self.commit('fn revised() {}')
         with patch.dict(os.environ, WRONG='design'), self.assertRaisesRegex(ValueError, 'unexpected'):
             self.launch()
         (self.history/'reply-0002.json').unlink()
@@ -260,30 +312,25 @@ class RunnerTests(unittest.TestCase):
         command = [sys.executable, str(Path(__file__).with_name('review.py')), '--recover='+str(self.history)]
         subprocess.run(command, check=True)
         self.assertIn('BLOCKED:', subprocess.run(command, capture_output=True, text=True).stderr)
-        self.assertEqual(runner['records'](self.history)[1]['final','design'], 'final-design')
+        self.assertEqual(runner['records'](self.history)[1]['review','design'], 'review-design')
 
-    def test_standalone_partial_and_shared_sessions(self):
+    def test_standalone_pair_and_shared_sessions(self):
         import sys
         brief = self.root.parent/'brief'
-        brief.write_text('Complete the operation')
+        brief.write_text('Complete an operation')
         command = [sys.executable, str(Path(__file__).with_name('review.py')), '--brief', str(brief),
-                   '--history',str(self.history),'--root',str(self.root),'--base',self.base,
-                   '--role','design','--reason','Verify source']
-        reply = json.loads(subprocess.check_output(command))
-        self.assertEqual(set(json.loads(Path(reply['path']).read_text())['roles']), {'design'})
+                   '--history',str(self.history),'--root',str(self.root),'--base',self.base,'--reason','Verify source']
         with patch.dict(os.environ, SHARED='yes'), self.assertRaisesRegex(ValueError, 'shared conversation'):
             self.launch()
-        self.assertEqual(len(runner['records'](self.history)[1]), 1)
+        reply = json.loads(subprocess.check_output(command))
+        self.assertEqual(set(json.loads(Path(reply['path']).read_text())['roles']), {'design', 'naming'})
+        self.assertEqual(len(runner['records'](self.history)[1]), 2)
 
-    def test_old_pair_counts_but_cannot_supply_a_new_sibling(self):
-        with patch.dict(runner['launch_review'].__globals__, FORMAT='interfaces'):
-            self.launch(call_limit=4)
-        history, sessions, _ = runner['records'](self.history)
-        self.assertEqual(history[0]['calls'], 2)
-        self.assertEqual(len(sessions), 2)
-        with self.assertRaisesRegex(ValueError, 'review both roles'):
-            self.launch(role='design')
-        with self.assertRaisesRegex(ValueError, 'call_limit'):
+    def test_old_pair_is_readable_but_cannot_supply_a_new_sibling(self):
+        with patch.dict(runner['launch_review'].__globals__, FORMAT='architecture'):
+            self.launch()
+        self.assertEqual(len(runner['records'](self.history)[1]), 2)
+        with self.assertRaisesRegex(ValueError, 'incompatible history'):
             self.launch()
 
     def test_design_reconsiders_before_publishing(self):
@@ -292,7 +339,7 @@ class RunnerTests(unittest.TestCase):
         folder = self.history/'launch-0001/design'
         self.assertEqual(json.loads((folder/'draft.json').read_text())['findings'][0]['id'], 'D1')
         self.assertIn('D1', (folder/'concerns.md').read_text())
-        self.assertIn('D1', runner['records'](self.history)[2]['final','design'])
+        self.assertIn('D1', runner['records'](self.history)[2]['review','design'])
         (folder/'draft.json').write_text('{}')
         with self.assertRaisesRegex(ValueError, 'changed design evidence'):
             runner['records'](self.history)
@@ -300,6 +347,7 @@ class RunnerTests(unittest.TestCase):
     def test_mistake_is_private_unless_previously_published(self):
         with patch.dict(os.environ, ISSUE='design'):
             self.launch()
+            self.head = self.commit('fn corrected() {}')
             with patch.dict(os.environ, MISTAKE='1'):
                 self.launch()
         folder = self.history/'launch-0002/design'
@@ -307,21 +355,24 @@ class RunnerTests(unittest.TestCase):
         request = json.loads((self.history/'launch-0002.json').read_text())
         runner['checker']['check'](report, request, 'design', self.root)
         self.assertEqual(list(runner['checker']['published_rows'](report, ['D1']))[0]['status'], 'withdrawn')
-        self.assertEqual(runner['records'](self.history)[2]['final','design']['D1'][0], 'withdrawn')
+        self.assertEqual(runner['records'](self.history)[2]['review','design']['D1'][0], 'withdrawn')
         self.assertNotIn('D1', (folder/'concerns.md').read_text())
 
     def test_failed_design_recheck_keeps_private_draft_and_sibling(self):
         with patch.dict(os.environ, FAIL_SECOND='1'), self.assertRaisesRegex(ValueError, 'recheck exited'):
-            self.launch(call_limit=5)
+            self.launch()
         history, sessions, findings = runner['records'](self.history)
-        self.assertEqual(history[-1]['calls'], 3)
-        self.assertEqual(sessions['final','design'], 'final-design')
-        self.assertEqual(set(findings), {('final','naming')})
+        self.assertFalse(history[-1]['complete'])
+        self.assertEqual(sessions['review','design'], 'review-design')
+        self.assertFalse(findings)
         self.assertFalse((self.history/'launch-0001/design/concerns.md').exists())
         with patch.dict(os.environ, SWAP_SECOND='1'), self.assertRaisesRegex(ValueError, 'wrong design recheck'):
-            self.launch(role='design')
-        with self.assertRaisesRegex(ValueError, 'call_limit'):
-            self.launch(role='design')
+            self.launch()
+        self.launch()
+        history, _, findings = runner['records'](self.history)
+        self.assertEqual([r['round'] for r in history], [1, 1, 1])
+        self.assertEqual(history[-1]['roles'], ['design'])
+        self.assertEqual(len(findings), 2)
 
     def test_changed_report_rejected(self):
         self.launch()
@@ -329,27 +380,27 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'changed design evidence'):
             runner['records'](self.history)
 
-    def test_preflight_and_budget(self):
-        with self.assertRaisesRegex(ValueError, 'call_limit'):
-            self.launch(call_limit=1)
-        self.assertFalse(self.history.exists())
-        self.launch('challenge', limit=3, call_limit=5)
-        self.launch()
-        with self.assertRaisesRegex(ValueError, 'call_limit'):
-            self.launch()
-        with self.assertRaisesRegex(ValueError, 'cannot raise'):
-            self.launch(call_limit=10)
-
     def test_rounds_across_scopes(self):
-        budget = runner['budget']
-        history = [{'mode':'focused','calls':1}]*2
-        def reserve(**extra):
-            return budget(history, 'full', 2, None, None, **dict(dict(reassessment=None, progress=None, preservation=None), **extra))
-        with self.assertRaisesRegex(ValueError, 'reassessment'):
-            reserve()
-        history.append(reserve(reassessment='We had the wrong owner'))
-        with self.assertRaisesRegex(ValueError, 'preservation'):
-            reserve(progress='The first case passes')
-        history.append(reserve(progress='The first case passes', preservation='Previous behavior still works'))
-        with self.assertRaisesRegex(ValueError, 'fifth'):
-            reserve()
+        self.launch('challenge')
+        with patch.dict(os.environ, FAIL='naming'), self.assertRaisesRegex(ValueError, 'exited'):
+            self.launch('focused')
+        with self.assertRaisesRegex(ValueError, 'identical candidate'):
+            self.launch()
+        self.launch('focused')
+        with self.assertRaisesRegex(ValueError, 'already reviewed'):
+            self.launch('focused')
+        self.launch()
+        for index in range(2):
+            self.head = self.commit(f'fn revised{index}() {{}}')
+            self.launch()
+        with self.assertRaisesRegex(ValueError, 'limit reached'):
+            self.launch()
+        history, _, _ = runner['records'](self.history)
+        self.assertEqual([r['round'] for r in history[1:]], [1, 1, 2, 3, 4])
+
+    def test_user_limit_cannot_increase(self):
+        self.launch(limit=1)
+        with self.assertRaisesRegex(ValueError, 'cannot raise'):
+            self.launch(limit=2)
+        with self.assertRaisesRegex(ValueError, 'limit reached'):
+            self.launch()

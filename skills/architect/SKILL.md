@@ -9,6 +9,13 @@ disable-model-invocation: true
 First [establish the project constraints](../principle-project-constraints/SKILL.md). Which decisions do they affect?
 Use [how](../how/SKILL.md) if that understanding is missing.
 
+When returning after implementation, start at the feature base, not the patch.
+Read the original operations and their callers again. Bring the constraints,
+observations and failed assumptions from the build. Set aside the first proposal
+until you've worked out what you'd build now. A fresh design can replace the
+whole feature or just one responsibility. Compare it with repairing what exists.
+Write a new proposal; don't edit the old one or restart the review budget.
+
 ## 1. Establish what's missing
 
 [Challenge the premise](../principle-attack-the-premise/SKILL.md) behind the proposed

@@ -42,7 +42,9 @@ writing “none”. Each object has:
 - `guards`: for every guard bypassing work give an object with `guard` (candidate
   anchor), `skipped` (anchor in the skipped operation) and `effect`. Otherwise `[]`.
 - `check`: what another path or ordering established, including uncertainties.
-- `concerns`: array of related open D IDs, or `[]`.
+- `concerns`: array of related open D IDs, or `[]`. Link an architecture
+  objection to every responsibility it challenges. Keep independently
+  reversible decisions distinct so one justification doesn't settle them all.
 
 ## Save each smell before explaining it
 

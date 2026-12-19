@@ -178,76 +178,173 @@ def validate_snapshot(value):
 runner = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'design-review/review.py'))
 
 
-def binding(manifest, directory, selected_slice):
-    return {'plan': plan_digest(manifest, directory), 'slice': selected_slice, 'snapshot': manifest['snapshot']}
+def binding(manifest, directory, selected_slice, *, before=None):
+    decisions = (manifest.get('review') or {}).get('reconsiderations', {})
+    prior = {key: value for key, value in decisions.items()
+             if before is None or int(key.partition('@')[2]) < before}
+    return {'plan': plan_digest(manifest, directory), 'slice': selected_slice, 'snapshot': manifest['snapshot'],
+            'reconsiderations': prior,
+            'code': {item['id']: [str(check_link(link, directory)) for link in item.get('code', [])]
+                     for item in manifest['items']},
+            'sources': manifest['sources'], 'requirements': requirements(manifest)}
 
 
-def reviewed_history(manifest):
-    # Keep objections across phases and rechecks, even when the latest report closes them.
+def requirements(manifest):
+    if manifest.get('decision'):
+        return json.loads(artifact(manifest['decision']).read_text())['decision']['requirements']
+
+
+def check_reconsideration(manifest, key, decision, responsibilities):
+    require(isinstance(decision, dict), f'{key}: expected an architecture decision')
+    for field in ('learned', 'replacement', 'repair', 'rationale', 'counterargument'):
+        require(substantive(decision.get(field)), f'{key}: explain {field}')
+    require(decision.get('choice') in ('retain', 'replace'), f'{key}: record the choice')
+    artifact(decision.get('evidence'))
+    parts = decision.get('responsibilities')
+    require(isinstance(parts, dict) and parts.keys() == responsibilities,
+            f'{key}: examine each challenged responsibility: {sorted(responsibilities)}')
+    for name, part in parts.items():
+        require(isinstance(part, dict), f'{name}: missing base investigation')
+        for field in ('lost', 'existing', 'eliminated'):
+            require(substantive(part.get(field)), f'{name}: explain {field}')
+        anchors = part.get('base')
+        require(isinstance(anchors, list) and anchors, f'{name}: cite the original operation or caller')
+        for anchor in anchors:
+            require(isinstance(anchor, str), 'expected a base source anchor')
+            runner['checker']['check_anchor'](manifest['snapshot']['root'], manifest['feature_base'], anchor)
+
+
+def reviewed_history(manifest, manifest_dir=None, *, replan_from=None):
+    directory = Path(manifest['review_history']).resolve()
+    manifest_dir = manifest_dir or replan_from or directory.parent
     challenged = {}
-    history = runner['records'](Path(manifest['review_history']).resolve(), architecture=challenged)
+    history, sessions, findings = runner['records'](directory, architecture=challenged)
+    for launch in history:
+        if launch['mode'] == 'challenge':
+            continue
+        require(launch.get('format') == runner['FORMAT'], 'review predates required design assessment')
+        original = launch.get('binding')
+        require(original and launch['root'] == manifest['snapshot']['root']
+                and original['sources'] == manifest['sources'][:len(original['sources'])]
+                and launch['base'] == manifest['feature_base'] and original['requirements'] == requirements(manifest),
+                'keep the original plan sources, requirements and feature base')
+    if replan_from is not None:
+        require(history and history[-1].get('complete'), 'finish the review pair before replanning')
+        latest = history[-1]['binding']
+        require(latest == binding(manifest, replan_from, latest['slice'], before=len(history)),
+                'replan from the reviewed ledger')
     review = manifest.get('review') or {}
     require(isinstance(review, dict), 'invalid review record')
     decisions = review.get('reconsiderations', {})
     require(isinstance(decisions, dict) and decisions.keys() == challenged.keys(),
             f'reconsider each architecture objection: {sorted(challenged)}')
-    for key, decision in decisions.items():
-        require(isinstance(decision, dict), f'{key}: expected an architecture decision')
-        for field in ('learned', 'replacement', 'repair', 'rationale'):
-            require(substantive(decision.get(field)), f'{key}: explain {field}')
-        require(decision.get('choice') in ('retain', 'replace'), f'{key}: record the choice')
-        artifact(decision.get('evidence'))
+    for index, launch in enumerate(history, 1):
+        if launch.get('binding'):
+            prior = {key: value for key, value in decisions.items() if int(key.partition('@')[2]) < index}
+            require(launch['binding']['reconsiderations'] == prior, 'keep previously reviewed comparisons intact')
+    proposals = {}
+    proposal_hashes = {}
+    for key, (head, responsibilities) in challenged.items():
+        decision = decisions[key]
+        check_reconsideration(manifest, key, decision, responsibilities)
+        number = int(key.partition('@')[2])
+        proposal = artifact(decision.get('proposal')).resolve()
+        sources = history[number-1]['binding']['sources']
+        content = decision['proposal']['sha256']
+        require(all(proposal != artifact(source).resolve() and content != source['sha256'] for source in sources)
+                and proposals.setdefault(proposal, number) == number
+                and proposal_hashes.setdefault(content, number) == number,
+                'write a new proposal; preserve earlier designs')
+        require(Path(manifest['snapshot']['root']) not in proposal.parents, 'keep proposals outside the checkout')
         if decision['choice'] == 'replace':
-            snapshot = manifest['snapshot']
-            # A later decision may restore the original design after a reviewed replacement.
-            launch = int(key.partition('@')[2])
-            revisions = [item['head'] for item in history[0][launch:] if item.get('binding')]
-            revisions.append(snapshot['head'])
-            original = git(snapshot['root'], 'rev-parse', challenged[key] + '^{tree}')
-            require(any(git(snapshot['root'], 'rev-parse', head + '^{tree}') != original for head in revisions),
-                    f'{key}: replacement requires a changed candidate')
-    return history
+            require(headings(proposal), f'{key}: give replacement decisions stable IDs')
+            if replan_from is not None and number == len(history):
+                continue
+            require(decision['proposal'] in manifest['sources'], f'{key}: inventory the replacement proposal')
+            # Later redesigns may delete the entire replacement. Check its first candidate, not today's links.
+            root = manifest['snapshot']['root']
+            ids = {identifier for identifier, _, _ in headings(proposal)}
+            if number < len(history):
+                candidate = history[number]['binding']
+                revision = candidate['snapshot']['head']
+                cited = {Path(path) for identifier in ids for path in candidate['code'].get(identifier, [])}
+            else:
+                revision = manifest['snapshot']['head']
+                cited = {check_link(link, manifest_dir) for item in manifest['items'] if item['id'] in ids
+                         for link in item.get('code', [])}
+            previous = {Path(path) for paths in history[number-1]['binding']['code'].values() for path in paths}
+            changed = {Path(root, os.fsdecode(name)) for name in
+                       git(root, 'diff', '--name-only', '--no-renames', '-z', head, revision).split(b'\0') if name}
+            require(changed & cited or any(not git(root, 'ls-tree', revision, '--', str(path))
+                                           for path in changed & previous),
+                    f'{key}: replacement requires a changed candidate touching the cited code')
+    # Freeze decisions before edits. Later rounds may supersede but cannot rewrite them.
+    for number in sorted({int(key.partition('@')[2]) for key in challenged}):
+        path = directory / f'replan-{number:04d}.json'
+        record = {key: value for key, value in decisions.items() if key.endswith(f'@{number:04d}')}
+        if replan_from is not None and number == len(history):
+            runner['clean'](manifest['snapshot']['root'], history[-1]['head'])
+            write_once(path, record)
+        else:
+            require(path.is_file() and json.loads(path.read_text()) == record,
+                    f'run replan before edits and retain {path.name}')
+    if replan_from is not None:
+        require(len(history) in proposals.values(), 'no new architecture question to replan')
+    return history, sessions, findings
+
+
+def disagreement_replies(review, findings):
+    replies = {}
+    known = {identifier for rows in findings.values() for identifier in rows}
+    disagreements = review.get('disagreements', {})
+    require(isinstance(disagreements, dict), 'expected disagreements by ID')
+    for key, record in disagreements.items():
+        require(key in known and isinstance(record, dict), f'unknown disagreement: {key}')
+        artifact(record.get('evidence'))
+        fields = ('objection', 'counterargument', 'checked', 'decision')
+        require(all(substantive(record.get(field)) for field in fields), f'{key}: investigate the objection')
+        role = 'naming' if key.startswith('N') else 'design'
+        replies.setdefault(role, {})[key] = {field: record[field] for field in fields}
+    for key, record in review.get('reconsiderations', {}).items():
+        replies.setdefault('design', {})[key] = {field: record[field] for field in
+                                                ('counterargument', 'replacement', 'repair', 'choice', 'rationale', 'responsibilities')}
+    return {role: '\nAuthor responses to check against source:\n' + json.dumps(items) for role, items in replies.items()}
 
 
 def check_resolutions(manifest, directory, selected_slice, final):
     review = manifest.get('review')
     require(isinstance(review, dict), 'missing independent review')
     history = Path(manifest['review_history']).resolve()
-    launches, _, findings = reviewed_history(manifest)
+    launches, _, findings = reviewed_history(manifest, directory)
     require(launches and launches[-1]['mode'] == ('full' if final else 'focused'), 'wrong review scope')
     launch = launches[-1]
     require(launch.get('format') == runner['FORMAT'], 'review predates required design assessment')
-    require(launch['binding'] == binding(manifest, directory, selected_slice)
+    require(launch['binding'] == binding(manifest, directory, selected_slice, before=len(launches))
             and launch['base'] == manifest['feature_base'] and launch['head'] == manifest['snapshot']['head'],
             'stale review or wrong slice')
     path = artifact(review.get('reply'))
     require(path == history / f'reply-{len(launches):04d}.json', 'use latest reply from this feature')
-    turns = json.loads(path.read_text())['roles']
-    if final and 'sibling' in launch:
-        sibling = artifact(launch['sibling'])
-        require(sibling.parent == history and sibling.name < path.name, 'wrong sibling history')
-        prior = json.loads(sibling.read_text())
-        original = json.loads(artifact(prior['launch']).read_text())
-        require(all(original[field] == launch[field] for field in ('base', 'head', 'mode', 'binding', 'brief_hash', 'format')),
-                'stale sibling review')
-        turns.update({role: turn for role, turn in prior['roles'].items() if role not in turns})
-    require(not final or set(turns) == set(runner['ROLES']), 'full review needs both roles')
-    require(turns and all('findings' in turn for turn in turns.values()), 'incomplete review')
-    expected = {f'{phase}.{key}': status for (phase, role), rows in findings.items() for key, status in rows.items()}
+    require(launch['complete'], 'incomplete review')
+    expected = {key: status for rows in findings.values() for key, status in rows.items()}
+    disagreement_replies(review, findings)
     triage = artifact(review.get('triage')).read_text()
-    decisions = re.findall(r'^((?:iterative|final)\.[ND][1-9]\d*): (\S+) (.+)$', triage, re.M)
+    decisions = re.findall(r'^([ND][1-9]\d*): (\S+) (.+)$', triage, re.M)
     require(len(decisions) == len(expected) and {key for key, _, _ in decisions} == set(expected),
             f'account for each finding once: {sorted(expected)}')
     require(review.get('disposition') == 'no-blocking-findings', 'unresolved blockers')
     for key, verdict, evidence in decisions:
-        status, revision = expected[key]
+        status, revision, observation = expected[key]
         if verdict == 'withdrawn':
             require(status == 'withdrawn', f'{key}: reviewer has not withdrawn this finding')
-        if verdict == 'verified' and key.startswith(runner['phase'](launch['mode']) + '.'):
-            # A design-only checkpoint does not invalidate earlier naming resolutions.
-            require(status == 'resolved' and (not final or revision == launch['head']),
-                    f'{key}: not resolved by the reviewer')
-        require(verdict in ('verified', 'withdrawn', 'rejected', 'mechanical', 'deferred') and substantive(evidence),
+        if verdict == 'verified':
+            require(status == 'resolved' and revision == launch['head'], f'{key}: not resolved by the reviewer')
+        if verdict in ('rejected', 'deferred'):
+            record = review.get('disagreements', {}).get(key, {})
+            require((record.get('launch') == len(launches) and record.get('objection') == observation) or
+                    any(name.startswith(f'review.{key}@') for name in review.get('reconsiderations', {}))
+                    and key in launch.get('active_architecture', []),
+                f'{key}: document the disagreement')
+        require(verdict in ('verified', 'withdrawn', 'rejected', 'deferred') and substantive(evidence),
                 f'{key}: unresolved finding or missing evidence')
 
 
@@ -312,6 +409,8 @@ def check(manifest, path, root, stage, selected_slice, final=False):
     require(review.get("candidate_digest") == candidate_digest(manifest, path.parent), "self-review decisions/evidence are stale")
     if stage == 'accepted':
         check_resolutions(manifest, path.parent, selected_slice, final)
+    else:
+        reviewed_history(manifest, path.parent)
 
 
 def write_once(path, value):
@@ -344,8 +443,9 @@ def main():
     reserve.add_argument('--mode', choices=('challenge',), required=True)
 
     reserve.add_argument('--reason', required=True)
-    reserve.add_argument('--limit', type=int)
-    reserve.add_argument('--call-limit', type=int)
+    replan = commands.add_parser('replan', help='freeze a fresh design before changing the reviewed source')
+    replan.add_argument('manifest', type=Path)
+    replan.add_argument('--root', required=True)
     launch = commands.add_parser('review', help='verify readiness and launch authorized reviewers')
     launch.add_argument('manifest', type=Path)
     launch.add_argument('--root', required=True)
@@ -360,8 +460,13 @@ def main():
     arguments = parser.parse_args()
     try:
         if arguments.command == 'reserve':
-            print(json.dumps(runner['launch_review'](arguments.history, 'challenge', arguments.reason,
-                                                      limit=arguments.limit, call_limit=arguments.call_limit)))
+            print(json.dumps(runner['launch_review'](arguments.history, 'challenge', arguments.reason)))
+        elif arguments.command == 'replan':
+            manifest = json.loads(arguments.manifest.read_text())
+            require(manifest['snapshot'] == snapshot(arguments.root), 'replan from the reviewed source')
+            for source in manifest['sources']:
+                artifact(source)
+            reviewed_history(manifest, replan_from=arguments.manifest.parent)
         elif arguments.command == "init":
             sources = [descriptor(source) for source in arguments.source]
             items = [{"id": identifier, "title": title, "source": location, "owner_slice": "unassigned", "status": "pending", "summary": "", "code": [], "evidence": []}
@@ -396,13 +501,14 @@ def main():
                                                                stdout=sys.stderr if arguments.command == 'review' else None)
             check(manifest, arguments.manifest, arguments.root, arguments.stage, arguments.slice, arguments.final)
             if arguments.command == 'review':
-                launches, _, _ = reviewed_history(manifest)
+                launches, _, findings = reviewed_history(manifest, arguments.manifest.parent)
                 requirements = json.loads(Path(decision_path).read_text())['decision']['requirements']
                 original = Path(artifact(requirements)).read_text()
                 result = runner['run'](arguments, Path(manifest['review_history']),
                                        'full' if arguments.final else 'focused', manifest['feature_base'],
                                        manifest['snapshot']['head'], binding(manifest, arguments.manifest.parent, arguments.slice),
-                                       requirements=original, reviewed_count=len(launches))
+                                       requirements=original, reviewed_count=len(launches),
+                                       responses=disagreement_replies(manifest.get('review') or {}, findings))
                 print(json.dumps(result))
                 return 0
             if arguments.receipt:

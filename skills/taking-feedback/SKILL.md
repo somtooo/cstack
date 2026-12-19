@@ -62,13 +62,20 @@ For example, check which scenarios a shared test helper would have to preserve.
 
 ## 3. Choose the repair
 
-If the reviewer questions the architecture, don't start by patching the examples.
-Assume none of your implementation has to survive. Given the original request,
-project constraints and what building taught you, what would you build now?
-Compare that complete design with repairing what you have. Ignore sunk effort;
-compare what the next engineer will have to maintain. If the replacement wins,
-discard the affected implementation, not the requirements or useful behavioral
-tests. If you keep it, explain what earns the cost.
+Before disagreeing, state the strongest argument that the objection is right.
+Trace the actual caller or test the assumption. If a convention has an exception,
+show why it applies here. An explanation of how the code works doesn't establish
+why the system needs it. Keep the decision when the evidence supports it.
+
+When the architecture is challenged, stop before patching examples. Rerun
+[Architect](../architect/SKILL.md) from the original source. For each disputed
+responsibility, what breaks if you discard this part? Where could the original
+system meet that need? Which other findings disappear with the code? Needing
+some change here doesn't justify this particular change. Write the new design
+before comparing it with repair. Ignore sunk effort. Keep the requirements,
+useful tests and what you learned, even if you replace everything else. During
+feature delivery, [record the comparison](../iterative-implementation/references/implementation-record.md)
+before editing. Respond to the original reviewers by ID.
 
 First consider deleting unnecessary behavior or [reusing an existing operation](../principle-reuse-before-you-build/SKILL.md). A
 local correction is enough if it enforces the rule wherever it applies. If callers
@@ -81,6 +88,9 @@ If they keep adding exceptions or moving the problem between callers,
 Before reversing a decision, show which requirement or evidence changed. A new
 reviewer's preference isn't evidence. If a claim is unclear, ask the reviewer to
 show the missing step before writing a workaround.
+
+During paired feature review, **every edit** goes back to both reviewers. The
+shortcuts below concern separate repair checks, never that paired review.
 
 If the report contains only rejected claims or mechanical cleanup, explain the
 rejections, finish the cleanup and check that behavior stayed the same. Commit it
@@ -126,7 +136,7 @@ reviews. If working alone, that responsibility is yours.
 Respect the budget. Missing permission blocks a required review; a waiver isn't a pass.
 Investigate new findings and run the evidence guide's final check before acceptance.
 
-Finish necessary cleanup without buying a review just for it. A one-line change to
+Finish cleanup before the paired recheck. A one-line change to
 behavior or ownership is not mechanical. Say which edits a review covered.
 
 Account for every finding. Explain what you fixed, narrowed, rejected or couldn't

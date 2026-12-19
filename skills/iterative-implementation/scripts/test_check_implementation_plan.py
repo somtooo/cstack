@@ -93,9 +93,9 @@ class PlanGateTests(unittest.TestCase):
         fixture = Path(gate.__file__).resolve().parents[2]/'design-review/test_review.py'
         env = runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)
         notes = self.proof.parent / 'triage.md'
-        notes.write_text('iterative.N1: verified The call now identifies the owner.')
+        notes.write_text('N1: verified The call now identifies the owner.')
         for index, (role, selected, flags) in enumerate([
-                ('naming', 'A', {'ISSUE':'naming'}), ('naming', 'A', {'RESOLVE':'naming'}), ('design', 'B', {})]):
+                ('naming', 'A', {'ISSUE':'naming'}), ('naming', 'A', {'RESOLVE':'naming'}), ('design', 'B', {'RESOLVE':'naming'})]):
             if selected == 'B':
                 self.previous()
                 self.manifest['completed_slices'] = ['A']
@@ -106,7 +106,7 @@ class PlanGateTests(unittest.TestCase):
             with patch.dict(os.environ, {**env, **flags}):
                 reply = gate.runner['launch_review'](Path(self.manifest['review_history']), 'focused', 'Review',
                     root=self.root, base=self.manifest['feature_base'], head=self.manifest['snapshot']['head'],
-                    brief='Complete the operation', role=role, reassessment='Check the caller independently',
+                    brief='Complete the operation',
                     binding=gate.binding(self.manifest, self.proof.parent, selected))
             self.manifest['review'] = dict(reply=reply, triage=gate.descriptor(notes), disposition='no-blocking-findings')
             if index == 0:
@@ -115,41 +115,93 @@ class PlanGateTests(unittest.TestCase):
             else:
                 self.check('accepted', selected)
 
+    def proposal(self, choice='retain', number=1):
+        proposal = self.proof.parent / f'design-{number}.md'
+        proposal.write_text(f'## R{number}. Emit completion at the owner\nUse the existing completion event.\n')
+        decision = dict(evidence=gate.descriptor(self.proof), proposal=gate.descriptor(proposal),
+                        learned='One writer owns completion.', replacement='Keep one writer.',
+                        repair='Keep one writer.', choice=choice, rationale='No second path is needed.',
+                        counterargument='Notification duplicates the completion signal.',
+                        responsibilities={'The caller owns completion.': dict(base=['source.rs#L1'],
+                            lost='No completion would be shown.', existing='The caller already logs.',
+                            eliminated='No duplicate log remains.')})
+        self.manifest['review'].setdefault('reconsiderations', {})[f'review.D1@{number:04d}'] = decision
+        return decision
+
     def test_replacement_requires_new_source_but_retaining_does_not(self):
         with patch.dict(os.environ, ISSUE='design', ARCH='1'):
             self.record_review()
-        decision = dict(evidence=gate.descriptor(self.proof), learned='One writer owns completion.', replacement='Keep one writer.',
-                        repair='Keep one writer.', choice='replace', rationale='No second path is needed.')
-        self.manifest['review']['reconsiderations'] = {'iterative.D1@0001': decision}
-        with self.rejected('changed candidate'):
-            gate.reviewed_history(self.manifest)
-        decision['choice'] = 'retain'
-        gate.reviewed_history(self.manifest)
+        with self.rejected('review.D1'):
+            self.check()
+        decision = self.proposal()
+        part = next(iter(decision['responsibilities'].values()))
+        with patch.dict(part, base=['source.rs#L99']), self.rejected('invalid source'):
+            gate.reviewed_history(self.manifest, replan_from=self.proof.parent)
+        with patch.dict(decision, proposal=self.manifest['sources'][0]), self.rejected('new proposal'):
+            gate.reviewed_history(self.manifest, replan_from=self.proof.parent)
+        copied = self.proof.parent / 'copied.md'
+        copied.write_bytes(self.design.read_bytes())
+        with patch.dict(decision, proposal=gate.descriptor(copied)), self.rejected('new proposal'):
+            gate.reviewed_history(self.manifest, replan_from=self.proof.parent)
+        with self.rejected('run replan'):
+            self.check()
+        gate.reviewed_history(self.manifest, replan_from=self.proof.parent)
+        self.check()
+        with patch.dict(decision, learned='A different conclusion.'), self.rejected('retain replan'):
+            self.check()
         decision.pop('evidence')
         with self.rejected('artifact'):
-            gate.reviewed_history(self.manifest)
+            self.check()
 
     def test_architecture_objection_survives_closure(self):
         with patch.dict(os.environ, ISSUE='design', ARCH='1'):
             self.record_review()
-        with self.rejected('iterative.D1'):
+        decision = self.proposal('replace')
+        gate.reviewed_history(self.manifest, replan_from=self.proof.parent)
+        with self.rejected('inventory the replacement'):
             gate.reviewed_history(self.manifest)
+        self.manifest['sources'].append(decision['proposal'])
+        with self.rejected('changed candidate'):
+            gate.reviewed_history(self.manifest)
+        self.manifest['items'].append(dict(self.manifest['items'][0], id='R1', title='Emit completion at the owner',
+                                           source=decision['proposal']['path']+'#L1'))
         with patch.dict(os.environ, RESOLVE='design'):
             self.record_review('focused', 'complete')
         notes = self.proof.parent / 'triage.md'
-        notes.write_text('iterative.D1: verified The caller no longer repeats the rule.')
+        notes.write_text('D1: verified The caller no longer repeats the rule.')
         self.manifest['review']['triage'] = gate.descriptor(notes)
-        with self.rejected('iterative.D1'):
-            gate.check_resolutions(self.manifest, self.proof.parent, 'A', False)
-        decision = dict(evidence=gate.descriptor(self.proof), learned='The operation already owns logging.', replacement='Use its completion event.',
-                        repair='Keep a second notification path.', choice='replace')
-        self.manifest['review']['reconsiderations'] = {'iterative.D1@0001': decision}
-        with self.rejected('rationale'):
-            gate.reviewed_history(self.manifest)
-        decision['rationale'] = 'One notification path avoids a second writer.'
+        with self.rejected('review.D1'):
+            self.check('accepted','A')
+        self.manifest['review']['reconsiderations'] = {'review.D1@0001': decision}
         self.check('accepted', 'A')
         self.commit_feature()
         gate.reviewed_history(self.manifest)
+
+    def test_second_replacement_can_delete_the_first_owner(self):
+        with patch.dict(os.environ, ISSUE='design', ARCH='1'):
+            self.record_review()
+        first = self.proposal('replace')
+        gate.reviewed_history(self.manifest, replan_from=self.proof.parent)
+        owner = self.root/'owner.rs'
+        owner.write_text('fn handle_completion() {}')
+        subprocess.run(['git', 'add', 'owner.rs'], cwd=self.root, check=True)
+        item = dict(self.manifest['items'][0], id='R1', title='Emit completion at the owner',
+                    source=first['proposal']['path']+'#L1', code=[f'[owner]({owner}#L1)'])
+        self.manifest['items'].append(item)
+        self.manifest['sources'].append(first['proposal'])
+        with patch.dict(os.environ, ISSUE='design', ARCH='1', OBSERVATION='The extra owner adds no behavior.'):
+            self.record_review()
+        self.manifest['review']['reconsiderations'] = {'review.D1@0001': first}
+        second = self.proposal('replace', 2)
+        gate.reviewed_history(self.manifest, replan_from=self.proof.parent)
+        owner.unlink()
+        item.update(status='removed', code=self.manifest['items'][0]['code'],
+                    departure={field:'The original owner suffices.' for field in gate.DEPARTURE_FIELDS})
+        self.manifest['sources'].append(second['proposal'])
+        self.manifest['items'].append(dict(self.manifest['items'][0], id='R2', title='Emit completion at the owner',
+                                           source=second['proposal']['path']+'#L1'))
+        self.commit_feature()
+        self.check()
 
     def test_false_premise_is_not_an_architecture_objection(self):
         with patch.dict(os.environ, ISSUE='design', ARCH='1', MISTAKE='1'):
@@ -383,7 +435,7 @@ class PlanGateTests(unittest.TestCase):
                 self.check()
             self.manifest[field] = original
 
-    def prepare_decision(self):
+    def prepare_decision(self, *additional_paths):
         bundled_decision = Path(__file__).resolve().parents[2] / "taking-feedback/scripts/decision.py"
         decision_script = Path(os.environ.get("DECISION_SCRIPT", str(bundled_decision)))
         spec = importlib.util.spec_from_file_location("shared_decision", decision_script)
@@ -393,7 +445,7 @@ class PlanGateTests(unittest.TestCase):
         helper = importlib.util.module_from_spec(helper_spec)
         helper_spec.loader.exec_module(helper)
         plan = helper.example_plan(self.design, self.proof)
-        plan["allowed_paths"] = ["source.rs"]
+        plan["allowed_paths"] = ["source.rs", *additional_paths]
         receipt = self.proof.parent / "choice.json"
         before = decision.source(self.root)
         (self.root / "source.rs").write_text("fn operation() { /* corrected fixture */ }\n")
@@ -405,6 +457,54 @@ class PlanGateTests(unittest.TestCase):
         self.manifest_path.write_text(json.dumps(self.manifest))
         return decision_script, receipt, decision
 
+    def test_cli_replans_after_partial_pair_and_again_after_replacement(self):
+        self.prepare_decision('README.md')
+        self.commit_feature()
+        fixture = Path(gate.__file__).resolve().parents[2]/'design-review/test_review.py'
+        env = {**os.environ, **runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)}
+        history = Path(self.manifest['review_history'])
+
+        def run(command, *args, error=None, **flags):
+            self.manifest_path.write_text(json.dumps(self.manifest))
+            result = subprocess.run([sys.executable, '-B', gate.__file__, command, str(self.manifest_path),
+                                     '--root', str(self.root), *args], env={**env, **flags},
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, error is None, result.stderr)
+            if error:
+                self.assertIn(error, result.stderr)
+            return result.stdout
+
+        review = ['--slice', 'A', '--brief', str(self.design), '--reason', 'Verify', '--final']
+        run('review', *review, ISSUE='design', ARCH='1', FAIL='naming', error='agy exited')
+        run('replan', error='finish the review pair')
+        self.manifest['review'] = dict(reply=json.loads(run('review', *review)))
+        first = self.proposal('replace', 2)
+        with patch.dict(self.manifest['items'][0], summary='Changed the reviewed decision.'):
+            run('replan', error='reviewed ledger')
+        run('replan')
+        self.manifest['sources'].append(first['proposal'])
+        self.manifest['items'].append(dict(self.manifest['items'][0], id='R2', title='Emit completion at the owner',
+                                           source=first['proposal']['path']+'#L1'))
+        (self.root/'README.md').write_text('Documentation only.')
+        subprocess.run(['git', 'add', 'README.md'], cwd=self.root, check=True)
+        self.commit_feature('done')
+        run('check', '--slice', 'A', error='touching the cited code')
+        self.commit_feature('complete')
+        self.manifest['review']['reply'] = json.loads(run('review', *review, ISSUE='design', ARCH='1',
+                                                          OBSERVATION='The second caller also repeats the rule.'))
+        self.assertIn('Notification duplicates', (history/'launch-0003/design/prompt').read_text())
+        run('check', '--slice', 'A', error='review.D1@0003')
+        second = self.proposal('retain', 3)
+        run('replan')
+        notes = self.proof.parent / 'triage.md'
+        notes.write_text('D1: rejected The two calls have different owners.')
+        self.manifest['review'].update(triage=gate.descriptor(notes), disposition='no-blocking-findings')
+        run('check', '--slice', 'A', '--final', '--stage', 'accepted')
+        with patch.dict(first, learned='Retroactively changed comparison.'):
+            run('check', '--slice', 'A', error='previously reviewed comparisons')
+        Path(second['proposal']['path']).write_text('Overwritten proposal.')
+        run('check', '--slice', 'A', error='changed artifact')
+
     def test_review_cli_retries_only_failed_final_role_and_binds_triage(self):
         self.prepare_decision()
         self.commit_feature()
@@ -413,22 +513,29 @@ class PlanGateTests(unittest.TestCase):
         env = {**os.environ, **runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)}
         cli = [sys.executable, '-B', gate.__file__]
         common = [str(self.manifest_path), '--root', str(self.root), '--slice', 'A', '--final']
-        launch = cli + ['review', *common, '--brief', str(self.design), '--reason', 'Verify', '--call-limit', '4']
+        launch = cli + ['review', *common, '--brief', str(self.design), '--reason', 'Verify']
         failed = subprocess.run(launch, env={**env, 'FAIL':'design'}, capture_output=True, text=True)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn('agy exited', failed.stderr)
         folder = Path(self.manifest['review_history'])/'launch-0001'
         self.assertIn('Original requirements:\n' + self.design.read_text(), (folder/'design/prompt').read_text())
         self.assertNotIn('Original requirements:', (folder/'naming/prompt').read_text())
-        reply = subprocess.run(launch + ['--role', 'design'], env={**env, 'ISSUE':'design'}, capture_output=True, text=True)
+        reply = subprocess.run(launch, env={**env, 'ISSUE':'design'}, capture_output=True, text=True)
         self.assertEqual(reply.returncode, 0, reply.stderr)
         triage = self.proof.parent / 'triage.md'
-        for verdict, allowed in [('verified', False), ('withdrawn', False), ('rejected', True)]:
-            triage.write_text(f'final.D1: {verdict} The cited call already owns this operation.')
+        for verdict, allowed in [('verified', False), ('withdrawn', False), ('mechanical', False), ('rejected', False), ('rejected', True)]:
+            triage.write_text(f'D1: {verdict} The cited call already owns this operation.')
             self.manifest['review'] = dict(reply=json.loads(reply.stdout), triage=gate.descriptor(triage), disposition='no-blocking-findings')
+            if allowed:
+                self.manifest['review']['disagreements'] = {'D1': dict(launch=2, objection='The caller repeats this rule.',
+                    counterargument='Both sites could diverge.', checked='Read both call paths.',
+                    decision='Both delegate to the same owner.', evidence=gate.descriptor(self.proof))}
             self.manifest_path.write_text(json.dumps(self.manifest))
             result = subprocess.run(cli + ['check', *common, '--stage', 'accepted'], capture_output=True, text=True)
             self.assertEqual(result.returncode == 0, allowed, result.stderr)
+        self.manifest['review']['disagreements']['D1']['objection'] = 'Earlier, unrelated concern.'
+        with self.rejected('document the disagreement'):
+            gate.check(self.manifest, self.manifest_path, self.root, 'accepted', 'A', True)
 
     def test_cli_checks_decision_and_binds_it_to_self_review(self):
         decision_script, receipt, decision = self.prepare_decision()

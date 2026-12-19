@@ -91,7 +91,8 @@ the checker does not certify remote URLs.
 Before starting the next slice, copy the implementation plan to a new revision.
 Keep the previous `ready` or `accepted` receipt, set `previous` to its `{path, sha256}` descriptor,
 and copy its completed slice list into `completed_slices`. Clear `snapshot`,
-`self_review` and `review` until the new work has been checked. Record the next
+`self_review` and the prior reply, triage and disposition. Keep `review.reconsiderations`
+and the evidence for disagreements. Record the next
 slice's pre-edit decision before changing its code.
 
 Checks compare slice assignments and completed history against the previous receipt.
@@ -157,48 +158,73 @@ Keep the returned reply descriptor. After investigating the findings, set `revie
 to an object with `reply` (that descriptor), `triage` (a descriptor for your
 resolution notes) and `disposition` (`no-blocking-findings` only when true).
 
-When `concerns.md` asks an `Architecture:` question, [reconsider the design](../../taking-feedback/SKILL.md)
-before making repairs. Before another launch or acceptance, put the decision in
-`review.reconsiderations`, keyed by phase, ID and the launch
-that first raised it (`final.D2@0001` for D2 in `launch-0001`). A closed question
-reopened later needs a new entry for that launch. An ongoing question does not.
-Give
-`learned` (what the implementation revealed), `evidence` (an artifact descriptor
-for the supporting observation, test or comparison; reuse existing evidence), `replacement`
-(what you'd build starting over), `repair` (how the current approach would meet
-the same requirements), `choice` (`retain` or `replace`) and `rationale` (compare
-ongoing costs against project constraints). If you independently arrive at the
-same design, explain why. If you choose replacement, commit the changed source
-before requesting another review or acceptance. No additional document or review round is needed.
-Carry those entries forward when replacing the reply, even after closure or a
-change of phase. Omit the field when no architectural objections were published.
+### When a reviewer challenges the architecture
 
-Give every finding, including closed ones, one line in those notes. Prefix IDs by
-phase. Use `verified`, `withdrawn`, `rejected`, `mechanical` or `deferred` (only for
-nonblocking product questions or out-of-scope work). Explain the evidence. If two
-IDs describe one issue, cross-reference the decision. With no findings say so.
-`withdrawn` means the reviewer withdrew it. Use `verified` for a resolution the
-reviewer checked. A later focused checkpoint keeps the other role's earlier
-resolutions without claiming it reviewed new code. Final review requires both
-roles on this revision and supersedes the iterative phase. If the reviewer is mistaken, use `rejected` with evidence instead.
+Before changing the reviewed commit, rerun [Architect](../../architect/SKILL.md).
+Read the actual base with `git show BASE:path`. For each disputed responsibility,
+compare a design starting at that code with repairing the implementation. Address
+the same outcomes and constraints. Write a fresh proposal outside the checkout,
+with new decision IDs (for example `## R1. ...`). One proposal can cover related
+objections. Keep the original plan and earlier proposals intact.
 
-    iterative.N1: verified The call now identifies the owner; see checks.md:17.
-    final.D1: rejected The base has the same guarantee; see comparison.md:9.
+In a copy of the reviewed ledger add `review.reconsiderations` entries keyed by
+`review.D2@0001` for D2 in the first completed pair (use the **launch number
+that completed the pair**, including after retries). Reopening an objection or changing its evidence or responsibilities
+requires a fresh entry. An identical, still-open objection keeps its comparison.
+Keep earlier entries. Each contains:
 
-Keep unresolved blockers open. For substantive repairs update the plan and its
-pre-edit decision, repeat affected checks, then request review of the revised
-commit. Keep the [repair evidence](../../taking-feedback/references/repair-gate.md)
-separate. A design report does not certify execution.
+- `proposal` and `evidence`: absolute `{path, sha256}` descriptors for the fresh
+  plan and supporting observation, comparison or test.
+- `counterargument`, `learned`, `replacement`, `repair`, `choice` (`retain` or
+  `replace`) and `rationale`. Explain the strongest objection and compare ongoing
+  costs. Retaining a design is valid; explain why the evidence supports it.
+- `responsibilities`: an object keyed by each exact `responsibility` linked to
+  this ID in the design report's `concepts`. For each, give `base` (a nonempty
+  list of `path#L23` references in the feature base), `lost` (the requirement
+  that would fail without this part), `existing` (how far the original operation
+  and callers take you), and `eliminated` (which findings disappear, or why none).
+  Use a sentence for each explanation. Cite a real base caller or integration
+  point even if the responsibility is new.
 
-When only permitted mechanical fixes remain, accept the revision actually reviewed
-before making those fixes. Record and validate the cleanup in a new plan revision,
-and let the next planned review cover it. Do not pass `accepted` with a stale review
-record or add a paid round solely for that cleanup.
+```sh
+python3 scripts/check_implementation_plan.py replan /evidence/plan-r2.json --root /source/worktree
+```
 
-If this is the final handover and no later review is planned, retain `accepted --final`
-for the reviewed revision and run `ready --final` with current self-review and checks
-after the mechanical cleanup. Report exactly which edits were not independently
-reviewed. This policy does not waive fresh review for substantive changes.
+This freezes the comparison in the review history. It checks source references,
+not the quality of the design. For `replace`, append the proposal to `sources`,
+inventory its new decisions in `items`, mark superseded ones revised or removed,
+reopen affected slices and record a new pre-edit decision. Rebuild, test and
+commit. At least one file cited by the replacement decisions must change
+relative to the challenged commit, or the replacement must delete a previously
+cited file. Keep original requirements and prior decisions in separate files. Repeat
+this process for later challenges. `ready` checks the record even if no further
+review is affordable. Readiness is not acceptance.
+
+### Resolve the findings
+
+Use one line per published ID, including closures, in the triage artifact:
+
+    N1: verified The reviewer confirmed the changed name at the call.
+    D1: rejected The two paths delegate to the same operation; see checks.md:17.
+
+Use `verified` for reviewer-confirmed resolutions and `withdrawn` for reviewer
+withdrawals. Use `rejected` for a disagreement or `deferred` only for nonblocking
+product questions or unrelated work. For both, before returning to the reviewers
+or accepting, add `review.disagreements` keyed by ID. Give `launch` (the integer
+launch number completing the pair), `objection` (the exact `evidence` text
+from the corresponding finding in `report.json`, followed by a space and the
+investigation's public `detail` when present),
+`counterargument` (strongest case for it), `checked`, `decision` and `evidence`
+(an artifact descriptor). Related IDs can cite the same investigation. An
+architecture comparison already covers that ID. Revisit a disagreement if
+the next pair still objects; don't reuse a response to an earlier version. Keep evidence shareable: the
+launcher sends the explanations to the corresponding reviewer on recheck, not
+the evidence files. No extra round is needed for an unchanged, justified decision.
+
+Keep unresolved blockers open. Update affected decisions before substantive
+repairs, repeat the checks and keep [repair evidence](../../taking-feedback/references/repair-gate.md).
+After **any** source change, including mechanical cleanup, both reviewers must
+see the new commit before acceptance. Never substitute a standalone review.
 
 ## What these checks establish
 
