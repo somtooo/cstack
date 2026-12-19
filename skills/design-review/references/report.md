@@ -25,7 +25,7 @@ writing “none”. Each object has:
 
 - `responsibility`, `units` (IDs), `sources` (definition anchors) and `caller`
   (a distinct production call anchor). For base-only references prefix `base:`.
-  Where there is no caller give `no_caller` instead, explaining where you looked.
+  Where there is no caller omit `caller` and write `"no_caller": "…"` explaining where you looked.
 - `precedent`: the closest base operation and its limits. Cite it in `sources`
   or explain the search if none exists.
 - `loss`: which required outcome or contract would be lost without this
@@ -68,7 +68,7 @@ don't erase a cost.
   State the observed burden or assumption, not an unverified behavior. No prescriptions,
   alternatives, questions or proposed names. Describe existing behavior in the
   indicative. Avoid “should” even when quoting a rule, and imperative verbs after
-  a colon. The launcher adds the question.
+  a colon. Save your question and response for the investigation turn.
 
 Record each repeated decision once, in the concept that owns it. Link the
 same ID from related concepts without copying the entry. Compare deciding a

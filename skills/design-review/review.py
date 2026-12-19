@@ -133,6 +133,7 @@ def records(directory, *, architecture=None):
                     prefix = f'{key[0]}.{identifier}@'
                     parts = {item['responsibility'] for item in report['concepts'] if identifier in item['concerns']}
                     investigation = report['investigations'][identifier]
+                    # A sharper reply alone doesn't change the decision the author compared.
                     challenge = (row['status'], row['evidence'], investigation['evidence'],
                                  investigation.get('detail'), parts)
                     active[identifier] = challenge
@@ -141,8 +142,7 @@ def records(directory, *, architecture=None):
                 request['active_architecture'] = sorted(active)
             findings[key] = {}
             for item in rows:
-                detail = report.get('investigations', {}).get(item['id'], {}).get('detail', '')
-                observation = ' '.join(filter(None, (item['evidence'], detail)))
+                observation = checker['public_observation'](report, item)
                 findings[key][item['id']] = (item['status'], report['head'], observation)
         pending.clear()
         if request.get('format') != 'paired' and request.get('format') in TWO_STAGE_NAMING:
@@ -260,6 +260,20 @@ def investigate_names(checkout, folder, request, report, session, brief):
     checker['check_investigation'](json.loads(result.read_text()), report, source, request)
 
 
+def design_exchange(request):
+    text = ''
+    if request.get('previous_design'):
+        text += '\nLast completed review (status, revision, public text by ID):\n' + json.dumps(request['previous_design'])
+    if reply := request.get('responses', {}).get('design'):
+        text += '\nAuthor reply to verify against current source:\n' + reply
+    return text
+
+
+def investigation_prompt(request, filename):
+    return ((SKILL / 'references/reconsider.md').read_text() + design_exchange(request) +
+            f'\nRevise only {filename} in this checkout. Prior published IDs: {request["prior"]["design"]}.')
+
+
 def reconsider(checkout, folder, request, report, session):
     draft = report.rename(folder / 'incomplete.json')
     clean(checkout, request['head'], reviewer=True)
@@ -269,8 +283,7 @@ def reconsider(checkout, folder, request, report, session):
     frozen = evidence(draft)
     save(report, data)
     prompt = folder / 'reconsider.prompt'
-    prompt.write_text((SKILL / 'references/reconsider.md').read_text() +
-                      f'\nRevise only {report.name} in this checkout. Prior published IDs: {request["prior"]["design"]}.')
+    prompt.write_text(investigation_prompt(request, report.name))
     trace = folder / 'reconsider.jsonl'
     process = invoke(checkout, prompt, trace, session)
     require(process.returncode == 0, f'design recheck exited {process.returncode}')
@@ -414,7 +427,7 @@ def match_open_accessors(directory, history, inventory):
     return {}
 
 
-def reviewer_input(request, r, filename, brief, responses):
+def reviewer_input(request, r, filename, brief):
     base, head, mode = request['base'], request['head'], request['mode']
     references = SKILL / 'references'
     if r == 'naming':
@@ -445,8 +458,7 @@ def reviewer_input(request, r, filename, brief, responses):
                        'Reopen settled issues only for new evidence, a regression or changed requirements. '
                        'The patch and its tests do not establish new requirements. Prior published IDs for '
                        f'the next turn: {request["prior"][r]}.')
-        if r in (responses or {}):
-            prompt += '\nAuthor reply:\n' + responses[r]
+        prompt += design_exchange(request)
         return template, prompt + '\nComplete only the first reading now. No recommendations. Return only a completion acknowledgment.'
     prompt += ('\nYou point out design smells. For every finding write only an observation in evidence: '
                'one line, at most 300 characters including spaces. Start with the relevant name or operation. '
@@ -496,6 +508,7 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
     resume = {r: sessions[phase(request), r] for r in ROLES if (phase(request), r) in sessions}
     require(set(responses or {}) <= set(resume), 'send replies only to their original reviewer')
     request.update(resume=resume, used=list(sessions.values()),
+                   previous_design=previous.get((phase(request), 'design'), {}),
                    prior={r: sorted(previous.get((phase(request), r), {})) for r in roles})
     request['inventory'] = json.loads(subprocess.check_output([
         'uv', 'run', '--script', str(SKILL / 'inventory.py'), str(root), base, head]))
@@ -518,7 +531,7 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
             shutil.copyfile(directory / first[r] / r / 'prompt', folder / 'prompt')
             continue
         filename = f'.{launch.stem}-{r}.json'
-        template, prompt = reviewer_input(request, r, filename, brief, responses)
+        template, prompt = reviewer_input(request, r, filename, brief)
         save(directory / f'{phase(request)}-{r}' / filename, template)
         (folder / 'prompt').write_text(prompt)
     clean(root, head)

@@ -83,6 +83,12 @@ if role == 'design':
         if os.getenv('FAIL_SECOND'):
             sys.exit(2)
         report['investigations'] = {item['id']:dict(sources=['source.rs#L1'], evidence='The caller still repeats the rule.') for item in report['findings']}
+        for item in report['findings']:
+            if item['status'] == 'ambiguity' and not os.getenv('MISTAKE'):
+                row = report['investigations'][item['id']]
+                row['question'] = 'What requires two owners of this decision?'
+                if "Prior published IDs: ['D1']" in sys.argv[-1]:
+                    row['reply'] = 'The revised caller still decides independently.'
         if os.getenv('MISTAKE'):
             report['investigations']['D1']['mistake'] = dict(premise='The caller repeats', contradiction='The caller delegates the entire check.')
     report['context'] = dict(brief='Complete the operation.', sources=['source.rs#L1'], gap='No completion signal.', tradeoff='The caller owns completion.')
@@ -150,11 +156,17 @@ class RunnerTests(unittest.TestCase):
         with patch.dict(os.environ, ISSUE='design', ARCH='1'):
             self.launch()
             self.head = self.commit('fn revised() {}')
-            self.launch()
+            self.launch(responses={'design': 'Both paths pass our tests.'})
         objections = {}
         history, _, _ = runner['records'](self.history, architecture=objections)
         self.assertEqual(set(objections), {'review.D1@0001'})
         self.assertEqual(history[-1]['active_architecture'], ['D1'])
+        folder = self.history / 'launch-0002' / 'design'
+        for turn in ['prompt', 'reconsider.prompt']:
+            self.assertIn('What requires two owners', (folder / turn).read_text())
+            self.assertIn('Both paths pass our tests.', (folder / turn).read_text())
+        self.assertIn('The revised caller still decides independently. What requires two owners',
+                      (folder / 'concerns.md').read_text())
 
     def test_standalone_cannot_resume_plan_history(self):
         self.launch(binding={'plan': 'original'})

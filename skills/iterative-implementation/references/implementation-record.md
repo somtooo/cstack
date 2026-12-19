@@ -212,8 +212,8 @@ withdrawals. Use `rejected` for a disagreement or `deferred` only for nonblockin
 product questions or unrelated work. For both, before returning to the reviewers
 or accepting, add `review.disagreements` keyed by ID. Give `launch` (the integer
 launch number completing the pair), `objection` (the exact `evidence` text
-from the corresponding finding in `report.json`, followed by a space and the
-investigation's public `detail` when present),
+from the corresponding finding in `report.json`, followed by any public `detail`,
+`reply` and `question`, in order, separated by single spaces; omit the `Architecture:` label),
 `counterargument` (strongest case for it), `checked`, `decision` and `evidence`
 (an artifact descriptor). Related IDs can cite the same investigation. An
 architecture comparison already covers that ID. Revisit a disagreement if

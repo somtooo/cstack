@@ -43,6 +43,12 @@ def published_rows(report, prior):
             yield row
 
 
+def public_observation(report, finding):
+    investigation = report.get('investigations', {}).get(finding['id'], {})
+    return ' '.join(filter(None, (finding['evidence'], investigation.get('detail'),
+                                  investigation.get('reply'), investigation.get('question'))))
+
+
 def render_findings(report, root):
     blocks = []
     sites = {entry['finding']: entry['sites'] for concept in report.get('concepts', [])
@@ -54,7 +60,7 @@ def render_findings(report, root):
         investigation = report.get('investigations', {}).get(finding['id'], {})
         detail = investigation.get('detail', '')
         sources = dict.fromkeys([*finding['sources'], *sites.get(finding['id'], [])])
-        if detail:
+        if detail or 'question' in investigation:
             sources.update(dict.fromkeys(investigation['sources']))
         locations = ', '.join(
             f"`{source}`" if source.startswith('base:') else f"[{source}]({quote(str(root / source), safe='/#')})"
@@ -64,12 +70,9 @@ def render_findings(report, root):
             suffix = " I think there's a design smell here." if finding['smell'] else ''
             blocks.append(f"{finding['id']} · {locations}\n\n{finding['evidence']}{suffix}")
             continue
-        question = {'problem': 'Why does the design work this way?',
-                    'risk': 'What makes this assumption safe?',
-                    'ambiguity': 'Which requirement calls for this behavior?'}[status]
+        text = public_observation(report, finding)
         if finding['id'] in report.get('principles', {}).get('architecture', []):
-            question = 'Architecture: What makes this design worth its cost for the original request?'
-        text = ' '.join(filter(None, (finding['evidence'], detail, question)))
+            text = 'Architecture: ' + text
         blocks.append(f"{finding['id']} · {locations}\n\n{text}")
     return '\n\n'.join(blocks) + '\n' if blocks else 'No open concerns.\n'
 
@@ -174,8 +177,29 @@ def check_investigations(report, request, root):
     findings = {item['id']: item for item in report['findings']}
     require(isinstance(rows, dict) and rows.keys() == findings.keys(), 'investigate every concern including closures')
     for key, row in rows.items():
-        require(set(row) in ({'sources', 'evidence'}, {'sources', 'evidence', 'detail'},
-                             {'sources', 'evidence', 'mistake'}), f'{key}: invalid investigation')
+        fields = {'sources', 'evidence'}
+        if 'mistake' in row:
+            fields.add('mistake')
+        elif findings[key]['status'] not in ('resolved', 'withdrawn'):
+            if 'detail' in row:
+                fields.add('detail')
+            if request.get('format') == 'paired':
+                fields.add('question')
+                question = row.get('question')
+                require(meaningful(question) and len(question) <= 300 and len(question.splitlines()) == 1
+                        and question.endswith('?') and question.count('?') == 1
+                        and re.match(r'^(Why|What|Which|Where|How|Who|When)\b', question)
+                        and not re.search(r'(?i)^why (?:not|don.t|can.t|wouldn.t)\b|\binstead of\b|'
+                                                                  r'^what (?:prevents|stops) (?:us from )?\w+ing\b', question),
+                        f'{key}: ask one direct question about the current design, not a proposed fix')
+                observation(question[:-1])
+                if key in request['prior']['design']:
+                    fields.add('reply')
+                    reply = row.get('reply')
+                    require(meaningful(reply) and len(reply) <= 500 and len(reply.splitlines()) == 1,
+                            f'{key}: answer the prior argument against the current code')
+                    observation(reply)
+        require(set(row) == fields, f'{key}: invalid investigation')
         require(meaningful(row['evidence']), f'{key}: missing investigation evidence')
         require(isinstance(row['sources'], list) and row['sources'], f'{key}: cite the investigation')
         for source in row['sources']:

@@ -197,6 +197,31 @@ class ReportTests(unittest.TestCase):
             with patch.dict(decision, sites=sites), self.assertRaises(ValueError):
                 checker['check_survey'](self.report, self.request, '.')
 
+    def test_public_challenge_requires_direct_answer_on_recheck(self):
+        self.concern()
+        self.request.update(format='paired', prior={'design': []})
+        row = dict(sources=['a#L1'], evidence='Private verification notes.')
+        self.report['investigations']['D1'] = row
+        validate = checker['check_investigations']
+        for question in [None, 'Why not use one helper?', 'What should we change?',
+                                 'What prevents routing both through one helper?',
+                         'Why two checks? Why here?', 'What is the reason']:
+            with patch.dict(row, question=question), self.assertRaises(ValueError):
+                validate(self.report, self.request, '.')
+        row['question'] = 'Why does each caller decide eligibility?'
+        validate(self.report, self.request, '.')
+        self.request['prior']['design'] = ['D1']
+        with self.assertRaisesRegex(ValueError, 'prior argument'):
+            validate(self.report, self.request, '.')
+        row['reply'] = 'Move the check to the caller.'
+        with self.assertRaisesRegex(ValueError, 'recommendations'):
+            validate(self.report, self.request, '.')
+        row['reply'] = 'The tests cover outcomes, not the duplicated rule.'
+        validate(self.report, self.request, '.')
+        public = checker['render_findings'](self.report, Path('.'))
+        self.assertIn(row['reply'] + ' ' + row['question'], public)
+        self.assertNotIn(row['evidence'], public)
+
     def test_investigation_preserves_observation_but_not_private_notes(self):
         self.concern()
         with self.assertRaisesRegex(ValueError, 'every concern'):
@@ -224,7 +249,7 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual('[c#L1]' in public, bool(extra))
                 self.assertEqual('`base:b#L1`' in public, bool(extra))
                 self.assertNotIn('](base:', public)
-                self.assertIn(extra.get('detail', 'Why does'), public)
+                self.assertIn(extra.get('detail', 'Both callers'), public)
         row['mistake'] = dict(premise='independently check', contradiction='Both callers delegate the check to the same operation.')
         check(self.report, self.request, 'design', '.')
         self.assertEqual(list(checker['published_rows'](self.report, [])), [])
