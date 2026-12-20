@@ -26,7 +26,7 @@ if investigation.exists():
     rows = json.loads(investigation.read_text())
     for row in rows:
         if 'status' in row:
-            row.update(sources=['source.rs#L1'], evidence='The revised declaration names the operation.')
+            row.update(sources=[os.getenv('CLOSURE_SOURCE', 'source.rs#L1')], evidence='The revised declaration names the operation.')
             continue
         row.update(sources=[row['anchor']], no_caller='No caller in this fixture.', evidence='Private ownership details.', smell=not bool(os.getenv('CLEAR')))
     if os.getenv('ACCESSOR'):
@@ -314,6 +314,31 @@ class RunnerTests(unittest.TestCase):
                 self.launch()
         self.launch()
         self.assertIn('N1', runner['records'](self.history)[2]['review','naming'])
+
+    def test_blind_retry_only_gets_format_guidance(self):
+        with patch.dict(os.environ, ISSUE='naming', OBSERVATION='Rename the operation.'), self.assertRaisesRegex(ValueError, 'observations only'):
+            self.launch()
+        self.launch()
+        prompt = (self.history/'launch-0002/naming/prompt').read_text()
+        self.assertIn('Retry: remove questions', prompt)
+        self.assertNotIn(self.head, prompt)
+        request = {'validation_errors': {'naming': 'invalid source: secret.rs#L2'}}
+        self.assertNotIn('secret.rs', runner['retry_note'](request, 'naming', blind=True))
+
+    def test_naming_retry_explains_bad_citation_only_after_blind_reading(self):
+        with patch.dict(os.environ, ISSUE='naming'):
+            self.launch()
+        self.head = self.commit('fn revised() {}')
+        with patch.dict(os.environ, RESOLVE='naming', CLOSURE_SOURCE=self.head), self.assertRaisesRegex(ValueError, 'invalid source'):
+            self.launch()
+        self.launch()
+        folder = self.history/'launch-0003/naming'
+        self.assertNotIn(self.head, (folder/'prompt').read_text())
+        self.assertIn('invalid source: ' + self.head, (folder/'investigate.prompt').read_text())
+        self.assertEqual((folder/'blind.json').read_bytes(), (self.history/'launch-0002/naming/blind.json').read_bytes())
+        history, _, _ = runner['records'](self.history)
+        self.assertEqual(history[-1]['roles'], ['naming'])
+        self.assertEqual(history[-1]['round'], 2)
 
     def test_failed_investigation_is_not_a_review(self):
         for flag, message in [('SWAP', 'wrong investigation session'), ('OMIT', 'uninvestigated')]:

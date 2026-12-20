@@ -8,7 +8,10 @@ Understanding why someone wrote it this way doesn't remove that burden.
 Trace a claimed behavior from a supported action or event producer through its
 guards and ordering to an observable result for the same user and state. Check
 the base before claiming a regression. If you can't establish a consequence,
-leave it out. A maintenance question doesn't need a user bug.
+leave it out. A maintenance question doesn't need a user bug. Attribute test
+results to the author; source alone can't show they passed. If you cite diff
+counts, verify additions and deletions separately with `git diff --numstat`.
+A large diff alone isn't an objection.
 
 Fill `investigations`, an object keyed by **every** D ID, including prior
 closures. Verify each proposed closure against the source, not the author's
@@ -37,7 +40,8 @@ keeping an earlier observation unchanged. Each value has:
   proposes a fix. “Why do both callers need to decide eligibility?” does not.
   Ask only about what exists. Don't use “instead of”, “why not”, “should” or
   “what prevents doing X”. No generic closing question.
-- For every open ID from a previous review, also write a public `reply` (one
+- Omit `reply` entirely on new IDs. For each still-open ID in the prior
+  published list, also write a public `reply` (one
   line, up to 500 characters, statements only). Answer the strongest defense
   the author actually gave. Say what the current source confirms and exactly
   what remains unanswered. If there's no defense, compare the change with your

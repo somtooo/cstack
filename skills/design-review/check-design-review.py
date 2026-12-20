@@ -27,10 +27,10 @@ PRESCRIPTION = re.compile(
     re.I | re.M)
 
 
-def observation(text):
-    require(meaningful(text), 'missing observation')
+def observation(text, field='observation'):
+    require(meaningful(text), f'{field}: missing observation')
     require('?' not in text.replace('\\\\?\\', '') and not PRESCRIPTION.search(text),
-            'observations only: no questions, recommendations or proposed fixes')
+            f'{field}: observations only: no questions, recommendations or proposed fixes')
 
 
 def published_rows(report, prior):
@@ -201,14 +201,14 @@ def check_investigations(report, request, root):
                         and not re.search(r'(?i)^why (?:not|don.t|can.t|wouldn.t)\b|\binstead of\b|'
                                                                   r'^what (?:prevents|stops) (?:us from )?\w+ing\b', question),
                         f'{key}: ask one direct question about the current design, not a proposed fix')
-                observation(question[:-1])
+                observation(question[:-1], f'{key}.question')
                 if key in request['prior']['design']:
                     fields.add('reply')
                     reply = row.get('reply')
                     require(meaningful(reply) and len(reply) <= 500 and len(reply.splitlines()) == 1,
                             f'{key}: answer the prior argument against the current code')
-                    observation(reply)
-        require(set(row) == fields, f'{key}: invalid investigation')
+                    observation(reply, f'{key}.reply')
+        require(set(row) == fields, f'{key}: invalid investigation; expected only {sorted(fields)}')
         require(meaningful(row['evidence']), f'{key}: missing investigation evidence')
         require(isinstance(row['sources'], list) and row['sources'], f'{key}: cite the investigation')
         for source in row['sources']:
@@ -221,7 +221,7 @@ def check_investigations(report, request, root):
                     and meaningful(mistake['contradiction']) and mistake['contradiction'] != mistake['premise'],
                     f'{key}: quote the mistaken premise and explain the contradicting fact')
         if 'detail' in row:
-            observation(row['detail'])
+            observation(row['detail'], f'{key}.detail')
             require(len(row['detail']) <= 200 and len(row['detail'].splitlines()) == 1,
                     f'{key}: one additional fact, at most 200 characters')
 
@@ -338,7 +338,7 @@ def check(report, request, role, root, *, first_reading=False):
         else:
             require(finding['status'] in ('problem', 'risk', 'ambiguity'), 'unknown status')
             disputed.add(key)
-        observation(finding['evidence'])
+        observation(finding['evidence'], f'{key}.evidence')
         require(len(finding['evidence']) <= 300 and len(finding['evidence'].splitlines()) == 1,
                 f'{key}: one observation, at most 300 characters')
         if role == 'design':

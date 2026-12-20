@@ -52,7 +52,9 @@ challenge is separate: reserve one if authorized using
 `python3 scripts/check_implementation_plan.py reserve --mode challenge --history /evidence/reviews --reason 'Check a costly assumption'`.
 There is no separate call budget. Individual investigations are part of a round.
 
-If a provider fails, stop and resolve the failure. Repeat the identical command
+If either reader fails, the pair is unfinished. Don't edit the candidate or
+act on the other reader's report yet. Resolve any provider failure first.
+Repeat the identical command
 on the same candidate, ledger, brief and replies. The launcher keeps completed
 work and resumes only unfinished readers. If investigation failed, the reader
 continues from the frozen first reading. Read the reports from all attempts

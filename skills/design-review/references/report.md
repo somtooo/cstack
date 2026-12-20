@@ -68,7 +68,9 @@ don't erase a cost.
 - `status`: `problem` for an established cost or broken promise, `risk` for an
   fragile assumption, `ambiguity` for an unsettled product decision. Only
   prior IDs can be `resolved` or `withdrawn`; explain what changed or was false.
-- `sources`: candidate anchors. Cite the separate sites for repeated work.
+- `sources`: only candidate `path#L23` anchors, including for closures. Cite
+  the surviving code, not a commit hash or a `base:` line. Cite separate sites
+  for repeated work.
 - `evidence`: one line, up to 300 characters. Start with the operation or type.
   State the observed burden or assumption, not an unverified behavior. No prescriptions,
   alternatives, questions or proposed names. Describe existing behavior in the

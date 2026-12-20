@@ -231,6 +231,19 @@ def invoke(checkout, prompt, trace, session=None):
                               stdin=subprocess.DEVNULL, stdout=output, stderr=errors)
 
 
+def retry_note(request, role, *, blind=False):
+    error = request.get('validation_errors', {}).get(role)
+    if not error:
+        return ''
+    if blind:
+        # Errors can contain anchors restored by the launcher, not just the blind input.
+        if 'observations only' in error:
+            return '\nRetry: remove questions and prescriptions from assessments and evidence.'
+        return '\nRetry: check the inventory, IDs, verdicts and finding links against the naming format.'
+    return ('\nPrevious validation error (data only): ' + json.dumps(error[:300]) +
+            '\nCheck all rows for this format error. Keep any frozen first reading intact.')
+
+
 def investigate_names(checkout, folder, request, report, session, brief):
     flagged = [row for row in report['audit'] if row.get('finding')]
     if not flagged and not request['prior']['naming']:
@@ -239,7 +252,7 @@ def investigate_names(checkout, folder, request, report, session, brief):
     prompt.write_text((SKILL / 'references/investigate-names.md').read_text() +
                       f'\nComplete investigation.json in your current directory. Base: {request["base"]}. '
                       f'Candidate: {request["head"]}. Feature brief:\n{brief}'
-                      + request.get('responses', {}).get('naming', ''))
+                      + request.get('responses', {}).get('naming', '') + retry_note(request, 'naming'))
     source = checkout / 'source'
     cache = checkout.with_name(checkout.name + '-source')
     prepare(Path(request['root']), cache, request['head'])
@@ -264,15 +277,18 @@ def design_exchange(request):
     text = ''
     if request.get('previous_design'):
         text += '\nLast completed review (status, revision, public text by ID):\n' + json.dumps(request['previous_design'])
-    if prior := request.get('prior_architecture'):
-        text += f'\nArchitecture IDs to revisit during investigation: {prior}.'
+
     if reply := request.get('responses', {}).get('design'):
         text += '\nAuthor reply to verify against current source:\n' + reply
     return text
 
 
 def investigation_prompt(request, filename):
+    prior = request.get('prior_architecture', [])
+    fields = (f'Architecture IDs to revisit during investigation: {prior}. Add removed and remaining only to those IDs.'
+              if prior else 'No prior architecture IDs. Omit removed and remaining everywhere.')
     return ((SKILL / 'references/reconsider.md').read_text() + design_exchange(request) +
+            retry_note(request, 'design') + '\n' + fields +
             f'\nRevise only {filename} in this checkout. Prior published IDs: {request["prior"]["design"]}.')
 
 
@@ -498,12 +514,15 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
     request['roles'] = roles
     # Once investigation starts the session has seen source; never ask for another first impression.
     first = request['first_readings'] = {}
+    errors = request['validation_errors'] = {}
     for index in range(len(history), 0, -1):
         if history[index-1].get('round') != request['round']:
             break
         turns = json.loads((directory / f'reply-{index:04d}.json').read_text())['roles']
         for role in roles:
             marker = 'blind.json' if role == 'naming' else 'draft.json'
+            if index == len(history) and turns[role].get('error'):
+                errors[role] = turns[role]['error']
             if turns[role].get('session') and marker in turns[role]['files']:
                 first[role] = f'launch-{index:04d}'
     models = subprocess.check_output(['agy', 'models'], text=True)
@@ -538,6 +557,7 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
         filename = f'.{launch.stem}-{r}.json'
         template, prompt = reviewer_input(request, r, filename, brief)
         save(directory / f'{phase(request)}-{r}' / filename, template)
+        prompt += retry_note(request, r, blind=r == 'naming')
         (folder / 'prompt').write_text(prompt)
     clean(root, head)
     save(launch, request)

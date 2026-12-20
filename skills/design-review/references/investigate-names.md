@@ -21,8 +21,11 @@ when the code gives you a concrete reason to suspect one. Don't invent a bug.
 
 Complete the supplied private JSON array. For a closure row with a string ID
 such as `N1`, keep `id` and `status`. Add `evidence` explaining what verified
-the closure and `sources` citing the revision or a `base:path#L23` anchor if
-the declaration disappeared. Don't certify an unverified closure.
+the closure. In `sources` use `src/file.rs#L23` for the current code or
+`base:src/file.rs#L23` for the original base. Never put a commit hash there.
+For a name introduced and removed during the feature, cite the surviving caller
+or replacement and explain the deletion in `evidence`. Check the earlier
+revision before claiming a declaration disappeared.
 
 For flagged names, keep one row per numeric `id`. Add:
 
