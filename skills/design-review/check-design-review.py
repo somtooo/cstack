@@ -178,9 +178,18 @@ def check_investigations(report, request, root):
     require(isinstance(rows, dict) and rows.keys() == findings.keys(), 'investigate every concern including closures')
     for key, row in rows.items():
         fields = {'sources', 'evidence'}
-        if 'mistake' in row:
+        if key in request.get('prior_architecture', []):
+            fields.update(('removed', 'remaining'))
+            require(meaningful(row.get('removed')) and meaningful(row.get('remaining')),
+                    f'{key}: explain what changed and what the current callers still carry')
+            require(isinstance(row.get('sources'), list) and any(
+                isinstance(source, str) and not source.startswith('base:') for source in row['sources']),
+                f'{key}: cite the current implementation')
+        if findings[key]['status'] in ('resolved', 'withdrawn'):
+            require(set(row) == fields, f'{key}: verify the closure')
+        elif 'mistake' in row:
             fields.add('mistake')
-        elif findings[key]['status'] not in ('resolved', 'withdrawn'):
+        else:
             if 'detail' in row:
                 fields.add('detail')
             if request.get('format') == 'paired':
@@ -204,8 +213,7 @@ def check_investigations(report, request, root):
         require(isinstance(row['sources'], list) and row['sources'], f'{key}: cite the investigation')
         for source in row['sources']:
             check_reference(root, request, source)
-        if findings[key]['status'] in ('resolved', 'withdrawn'):
-            require(set(row) == {'sources', 'evidence'}, f'{key}: verify the closure')
+
         if 'mistake' in row:
             mistake = row['mistake']
             require(isinstance(mistake, dict) and set(mistake) == {'premise', 'contradiction'}
@@ -311,6 +319,7 @@ def check(report, request, role, root, *, first_reading=False):
                 require(meaningful(context.get('gap')), 'explain what the base lacked')
             for anchor in context['sources']:
                 check_reference(root, request, anchor)
+
         require(set(report) - {'repair_coverage', 'context'} == {'role', 'base', 'head', 'path', 'before', 'after', 'findings', 'coverage', 'concepts', 'principles', 'investigations'},
                 'unexpected design report fields')
         require(meaningful(report.get('path')), 'describe the caller path')

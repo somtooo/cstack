@@ -91,7 +91,9 @@ if role == 'design':
                     row['reply'] = 'The revised caller still decides independently.'
         if os.getenv('MISTAKE'):
             report['investigations']['D1']['mistake'] = dict(premise='The caller repeats', contradiction='The caller delegates the entire check.')
-    report['context'] = dict(brief='Complete the operation.', sources=['source.rs#L1'], gap='No completion signal.', tradeoff='The caller owns completion.')
+    report['context'].update(brief='Complete the operation.', sources=['source.rs#L1'], gap='No completion signal.', tradeoff='The caller owns completion.')
+    if 'Assess the design' in sys.argv[-1] and "Architecture IDs to revisit during investigation: ['D1']" in sys.argv[-1]:
+        report['investigations']['D1'].update(removed='The old callback is gone.', remaining='One caller now owns completion.')
     concerns = [item['id'] for item in report['findings'] if item['status']=='ambiguity']
     report['principles'] = {key: concerns if key==('architecture' if os.getenv('ARCH') else 'scope') else [] for key in report['principles']}
     report['concepts'] = [dict(responsibility='The caller owns completion.', obligations='One caller logs completion.',
@@ -151,6 +153,20 @@ class RunnerTests(unittest.TestCase):
         objections = {}
         runner['records'](self.history, architecture=objections)
         self.assertEqual(set(objections), {'review.D1@0001', 'review.D1@0003'})
+
+    def test_architecture_recheck_survives_interrupted_pair_and_ends_at_closure(self):
+        with patch.dict(os.environ, ISSUE='design', ARCH='1'):
+            self.launch()
+        self.head = self.commit('fn repaired() {}')
+        with patch.dict(os.environ, RESOLVE='design', FAIL_SECOND='1'), self.assertRaisesRegex(ValueError, 'recheck exited'):
+            self.launch()
+        with patch.dict(os.environ, RESOLVE='design'):
+            self.launch()
+        self.head = self.commit('fn checked() {}')
+        with patch.dict(os.environ, RESOLVE='design'):
+            self.launch()
+        history, _, _ = runner['records'](self.history)
+        self.assertEqual([turn['prior_architecture'] for turn in history], [[], ['D1'], ['D1'], []])
 
     def test_identical_open_objection_keeps_the_original_comparison(self):
         with patch.dict(os.environ, ISSUE='design', ARCH='1'):

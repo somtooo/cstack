@@ -264,6 +264,8 @@ def design_exchange(request):
     text = ''
     if request.get('previous_design'):
         text += '\nLast completed review (status, revision, public text by ID):\n' + json.dumps(request['previous_design'])
+    if prior := request.get('prior_architecture'):
+        text += f'\nArchitecture IDs to revisit during investigation: {prior}.'
     if reply := request.get('responses', {}).get('design'):
         text += '\nAuthor reply to verify against current source:\n' + reply
     return text
@@ -444,6 +446,7 @@ def reviewer_input(request, r, filename, brief):
                         context=dict(brief='', sources=[], gap='', tradeoff=''),
                         coverage=request['inventory']['coverage'], concepts=[],
                         principles=dict.fromkeys(checker['PRINCIPLES']), investigations={})
+
         prompt = (f'You are the software design reviewer. First turn: record design smells as you read. Do not decide whether to accept them. Scope: {mode}. Follow the bundled instructions. '
                   f'Read source only in this checkout. No builds, tests, edits except filling {filename}, or delegation. '
                   f'Use git diff {base} {head}. Return only after writing valid JSON to {filename}. '
@@ -472,7 +475,7 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
                   responses=None, reviewed_count=None):
     directory = directory.resolve()
     require(reason.strip(), 'give a reason')
-    history, sessions, previous = records(directory)
+    history, sessions, previous = records(directory, architecture={})
     require(reviewed_count is None or reviewed_count == len(history),
             'review history advanced; check the new findings before launching')
     require(binding is not None or not any(item.get('binding') for item in history),
@@ -509,6 +512,8 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
     require(set(responses or {}) <= set(resume), 'send replies only to their original reviewer')
     request.update(resume=resume, used=list(sessions.values()),
                    previous_design=previous.get((phase(request), 'design'), {}),
+                   prior_architecture=next((item['active_architecture'] for item in reversed(history)
+                                            if 'active_architecture' in item), []),
                    prior={r: sorted(previous.get((phase(request), r), {})) for r in roles})
     request['inventory'] = json.loads(subprocess.check_output([
         'uv', 'run', '--script', str(SKILL / 'inventory.py'), str(root), base, head]))

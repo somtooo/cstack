@@ -16,6 +16,11 @@ open D ID and concrete sites in `findings`. Do this even when you understand the
 motivation. Use `[]` if the cost fits. Local defects alone don't belong there.
 Keep this record unchanged during investigation.
 
+On recheck, compare the current design with the feature base, not just the
+previous attempt. Keep the same ID for a surviving objection. Close an obsolete
+one; give a distinct new design cost its own ID under `principles.architecture`.
+Save the assessment of what disappeared and what remains for investigation.
+
 ## Account for the work
 
 Group all numeric coverage IDs by responsibility in `concepts`. Include tests

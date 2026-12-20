@@ -170,6 +170,7 @@ class ReportTests(unittest.TestCase):
         self.report['principles']['architecture'] = ['D1']
         validate()
         self.assertIn('Architecture:', checker['render_findings'](self.report, Path('.')))
+
         self.report['principles']['architecture'] = ['D2']
         with self.assertRaisesRegex(ValueError, 'principle'):
             validate()
@@ -196,6 +197,22 @@ class ReportTests(unittest.TestCase):
         for sites in [['a#L1'] * 2, ['a#L1', 'b#L2']]:
             with patch.dict(decision, sites=sites), self.assertRaises(ValueError):
                 checker['check_survey'](self.report, self.request, '.')
+
+    def test_architecture_closure_needs_current_evidence_even_with_an_older_draft(self):
+        self.concern()
+        self.request['prior_architecture'] = ['D1']
+        checker['check_survey'](self.report, self.request, '.')
+        self.report['findings'][0]['status'] = 'resolved'
+        row = dict(sources=['base:b#L1'], evidence='The caller no longer checks eligibility.')
+        self.report['investigations']['D1'] = row
+        validate = checker['check_investigations']
+        with self.assertRaisesRegex(ValueError, 'still carry'):
+            validate(self.report, self.request, '.')
+        row.update(removed='The second check is gone.', remaining='Only the store decides eligibility.')
+        with self.assertRaisesRegex(ValueError, 'cite the current'):
+            validate(self.report, self.request, '.')
+        row['sources'].append('a#L1')
+        validate(self.report, self.request, '.')
 
     def test_public_challenge_requires_direct_answer_on_recheck(self):
         self.concern()

@@ -12,11 +12,19 @@ leave it out. A maintenance question doesn't need a user bug.
 
 Fill `investigations`, an object keyed by **every** D ID, including prior
 closures. Verify each proposed closure against the source, not the author's
-assurance. If it stands, give only `sources` and `evidence`. If the problem
+assurance. For a closure give `sources` and `evidence`, plus the two private
+fields below only for listed architecture IDs. If the problem
 remains, reopen that same ID, replace the closure text with the current concern,
 restore its links and investigate it as open. This is the only exception to
 keeping an earlier observation unchanged. Each value has:
 
+- Only for IDs listed under **Architecture IDs to revisit**, even if closing or
+  withdrawing them, add two private strings. In `removed`, say what obligation
+  disappeared or why it didn't. In `remaining`, trace where the work went and
+  weigh the current burden against the original need and project constraints.
+  Cite current callers in `sources`. If a serious cost survives, don't bury it
+  here. Reopen the same objection or link a different one under `architecture`.
+  If the trade-off now fits, explain why without inventing a finding.
 - `sources`: source anchors (`base:` for base-only lines), including the caller or
   counterevidence. Cite both ends of an established behavioral path.
 - `evidence`: a short summary of source facts and verification limits. Record

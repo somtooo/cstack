@@ -12,6 +12,12 @@ mechanism. When that burden seems disproportionate or cuts against a project
 constraint, raise the decision itself, not just its local symptoms. A feature can
 stay entirely in scope and still cost too much to maintain.
 
+What would still trouble you if the author fixed every local defect? For
+example, replacing a cache can end stale reads but leave every writer in
+charge of coordinating updates. The stale read and the cost of coordination
+are separate questions. Look across callers again after the redesign. A real
+need for coordination doesn't establish that these callers must own it.
+
 ## scope — Who asked for this behavior?
 
 [Start with the person using it](../../principle-experience-first/SKILL.md).
