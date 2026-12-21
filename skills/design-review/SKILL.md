@@ -57,5 +57,7 @@ decides whether to accept the trade-off.
 
 On recheck, read the author's reply and changes since your last turn. Keep each
 previous ID open, explain why it's resolved, or withdraw it if you were wrong.
-A promise isn't a fix. Check the consequences of the repair. Reopen a settled
+A promise isn't a fix. Check what the repair now asks callers to do, even if
+all earlier objections are settled. Would the original problem require that work
+without this design? Reopen a settled
 issue only for new evidence, a regression or a changed requirement.

@@ -51,6 +51,7 @@ def public_observation(report, finding):
 
 def render_findings(report, root):
     blocks = []
+    architecture = []
     sites = {entry['finding']: entry['sites'] for concept in report.get('concepts', [])
              for entry in concept['maintenance']}
     for finding in published_rows(report, ()):
@@ -72,8 +73,17 @@ def render_findings(report, root):
             continue
         text = public_observation(report, finding)
         if finding['id'] in report.get('principles', {}).get('architecture', []):
+            architecture.append(finding['id'])
             text = 'Architecture: ' + text
         blocks.append(f"{finding['id']} · {locations}\n\n{text}")
+    if architecture:
+        blocks.append(
+            f"Architecture challenge ({', '.join(architecture)}): Explaining how this works isn't enough. "
+            "Go back to the original system. Knowing what you learned building this, would you choose "
+            "this design again? You owe the current implementation nothing. For each objection, show "
+            "what the user or project would lose without that responsibility and why its ongoing cost "
+            "is justified. If the design itself created the need, challenge that decision first."
+        )
     return '\n\n'.join(blocks) + '\n' if blocks else 'No open concerns.\n'
 
 
@@ -170,6 +180,17 @@ def check_reference(root, request, source):
 
 PRINCIPLES = re.findall(r'^## ([a-z]+) — ',
     (Path(__file__).parent / 'references/design-principles.md').read_text(), re.M)
+
+
+def check_necessity(report, request, root):
+    assessment = report.get('necessity')
+    require(isinstance(assessment, dict) and meaningful(assessment.get('introduced'))
+            and meaningful(assessment.get('justification')),
+            'answer necessity.introduced and necessity.justification for this revision')
+    sources = assessment.get('sources')
+    require(isinstance(sources, list) and sources, 'cite current code in necessity.sources')
+    for source in sources:
+        check_anchor(root, request['head'], source)
 
 
 def check_investigations(report, request, root):
@@ -320,7 +341,11 @@ def check(report, request, role, root, *, first_reading=False):
             for anchor in context['sources']:
                 check_reference(root, request, anchor)
 
-        require(set(report) - {'repair_coverage', 'context'} == {'role', 'base', 'head', 'path', 'before', 'after', 'findings', 'coverage', 'concepts', 'principles', 'investigations'},
+        extra = {'repair_coverage', 'context'}
+        if not first_reading and (request.get('format') == 'paired' or 'necessity' in report):
+            check_necessity(report, request, root)
+            extra.add('necessity')
+        require(set(report) - extra == {'role', 'base', 'head', 'path', 'before', 'after', 'findings', 'coverage', 'concepts', 'principles', 'investigations'},
                 'unexpected design report fields')
         require(meaningful(report.get('path')), 'describe the caller path')
         check_anchor(root, base, report['before'].removeprefix('base:'))

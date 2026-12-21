@@ -175,6 +175,39 @@ class ReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'principle'):
             validate()
 
+    def test_every_completed_design_assesses_this_revision_even_without_findings(self):
+        self.design()
+        self.request.update(format='paired', prior={'design': []}, prior_architecture=[])
+        self.report['context'] = dict(brief='Save the file.', gap='No writer exists.', sources=['a#L1'],
+                                      tradeoff='The caller supplies a path.')
+        self.report['concepts'][0].update(loss='No file is saved.', overhead='One path argument.')
+        checker['check_survey'](self.report, self.request, '.')
+        def validate():
+            check(self.report, self.request, 'design', '.')
+        with self.assertRaisesRegex(ValueError, 'necessity'):
+            validate()
+        assessment = dict(introduced='Caller chooses a path.', justification='The destination varies.',
+                          sources=['a#L1'])
+        self.report['necessity'] = assessment
+        for change in [dict(introduced=''), dict(justification='TODO'), dict(sources=[]), dict(sources=['a#L99'])]:
+            with patch.dict(assessment, change), self.assertRaises(ValueError):
+                validate()
+        validate()
+        self.assertEqual(checker['render_findings'](self.report, Path('.')), 'No open concerns.\n')
+
+    def test_challenge_only_for_published_architecture_objections(self):
+        self.concern()
+        def render():
+            return checker['render_findings'](self.report, Path('.'))
+        self.assertNotIn('Architecture challenge', render())
+        self.report['principles']['architecture'] = ['D1', 'D2']
+        self.report['findings'].append(dict(self.report['findings'][0], id='D2'))
+        self.assertEqual(render().count('Architecture challenge'), 1)
+        self.assertIn('Architecture challenge (D1, D2)', render())
+        self.report['investigations']['D1'] = dict(mistake=dict(contradiction='Only one caller.'))
+        self.report['findings'][1]['status'] = 'resolved'
+        self.assertNotIn('Architecture challenge', render())
+
     def test_freeze_concerns_and_links(self):
         self.concern()
         self.report['path'] = 'Move flow: reader to writer.'

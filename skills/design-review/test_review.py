@@ -80,6 +80,9 @@ if os.getenv('RESOLVE') == role:
 if role == 'design':
     if 'Assess the design' in sys.argv[-1]:
         assert '--conversation' in sys.argv and report['concepts']
+        assert 'necessity' in sys.argv[-1]
+        report['necessity'] = dict(introduced='One caller logs completion.',
+                                   justification='The user needs confirmation.', sources=['source.rs#L1'])
         if os.getenv('FAIL_SECOND'):
             sys.exit(2)
         report['investigations'] = {item['id']:dict(sources=['source.rs#L1'], evidence='The caller still repeats the rule.') for item in report['findings']}

@@ -1,5 +1,23 @@
 # Assess the design — investigate the observations
 
+Before closing anything, assess **this revision** even if no architecture IDs
+remain or no findings were raised. Add a private top-level `necessity` object
+beside `investigations`, not inside it:
+
+- `introduced`: What responsibilities did the latest change add or transfer?
+  Compare with the last reviewed revision, or the feature base on the first round.
+  If nothing changed, say what you checked.
+- `justification`: Go back to the original gap. Which obligations come from the
+  user's needs or project constraints, and which exist because of the chosen
+  design? What would still need doing if that design disappeared? Weigh the
+  ongoing cost. Fixing a real failure doesn't justify every part of its repair.
+- `sources`: nonempty array of current `path#L23` anchors for that assessment.
+
+If the design itself is in question, publish the concrete objection under
+`principles.architecture`. Don't leave it in private notes or report only a
+local symptom. A repair can close one objection and create another. If the cost
+fits, explain why privately; don't invent a finding.
+
 Keep the first reading intact. For each open D ID reopen the cited code, follow
 a real caller and check the strongest evidence against the observation. What
 constraint explains the arrangement? What must the caller still remember?
