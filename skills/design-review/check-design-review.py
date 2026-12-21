@@ -184,9 +184,9 @@ PRINCIPLES = re.findall(r'^## ([a-z]+) — ',
 
 def check_necessity(report, request, root):
     assessment = report.get('necessity')
-    require(isinstance(assessment, dict) and meaningful(assessment.get('introduced'))
-            and meaningful(assessment.get('justification')),
-            'answer necessity.introduced and necessity.justification for this revision')
+    for field in ('introduced', 'interface', 'counterargument', 'justification'):
+        require(isinstance(assessment, dict) and meaningful(assessment.get(field)),
+                f'answer necessity.{field} for this revision')
     sources = assessment.get('sources')
     require(isinstance(sources, list) and sources, 'cite current code in necessity.sources')
     for source in sources:

@@ -189,6 +189,13 @@ class ReportTests(unittest.TestCase):
         assessment = dict(introduced='Caller chooses a path.', justification='The destination varies.',
                           sources=['a#L1'])
         self.report['necessity'] = assessment
+        with self.assertRaisesRegex(ValueError, 'necessity.interface'):
+            validate()
+        assessment.update(interface='The caller passes the selected path directly to the writer.',
+                          sources=['a#L1', 'b#L1'])
+        with self.assertRaisesRegex(ValueError, 'necessity.counterargument'):
+            validate()
+        assessment['counterargument'] = 'The caller might already know the storage location.'
         for change in [dict(introduced=''), dict(justification='TODO'), dict(sources=[]), dict(sources=['a#L99'])]:
             with patch.dict(assessment, change), self.assertRaises(ValueError):
                 validate()

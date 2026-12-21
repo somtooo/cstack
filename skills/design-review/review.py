@@ -291,10 +291,11 @@ def design_exchange(request):
 def investigation_prompt(request, filename):
     prior = request.get('prior_architecture', [])
     fields = (f'Architecture IDs to revisit during investigation: {prior}. Add removed and remaining only to those IDs.'
-              if prior else 'No prior architecture IDs. Omit removed and remaining everywhere.')
+              if prior else 'Omit the optional removed and remaining fields.')
     return ((SKILL / 'references/reconsider.md').read_text() + design_exchange(request) +
             retry_note(request, 'design') + '\n' + fields +
-            f'\nRevise only {filename} in this checkout. Prior published IDs: {request["prior"]["design"]}.')
+            f'\nRevise only {filename} in this checkout. Prior published IDs: {request["prior"]["design"]}.'
+            '\nJudge the current design independently of earlier closures. Check necessity even on a clean report.')
 
 
 def reconsider(checkout, folder, request, report, session):

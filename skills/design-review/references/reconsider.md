@@ -7,16 +7,24 @@ beside `investigations`, not inside it:
 - `introduced`: What responsibilities did the latest change add or transfer?
   Compare with the last reviewed revision, or the feature base on the first round.
   If nothing changed, say what you checked.
-- `justification`: Go back to the original gap. Which obligations come from the
-  user's needs or project constraints, and which exist because of the chosen
-  design? What would still need doing if that design disappeared? Weigh the
-  ongoing cost. Fixing a real failure doesn't justify every part of its repair.
-- `sources`: nonempty array of current `path#L23` anchors for that assessment.
+- `interface`: Trace what the caller knows and what the receiving operation can
+  actually see. Can it make the required distinction? Check this even on a clean
+  review. If there is no caller, explain how the change takes effect.
+- `counterargument`: Make the strongest case that the design itself creates
+  unnecessary work. What would still burden callers after every local defect
+  was fixed? If there's no such burden, say what already guarantees that.
+- `justification`: Answer that case against the original gap. What would still
+  need doing if this design disappeared? Explain **whether** the responsibility
+  is necessary separately from **where** it belongs. Keeping code in one module
+  doesn't make a change local if other interfaces must change to make it work.
+- `sources`: nonempty array of current `path#L23` anchors. Cite the caller and
+  receiving operation where present, or the change itself if there is no caller.
 
-If the design itself is in question, publish the concrete objection under
+If the current contract cannot support the new responsibility, or a serious
+coordination cost survives the local fixes, raise that decision under
 `principles.architecture`. Don't leave it in private notes or report only a
-local symptom. A repair can close one objection and create another. If the cost
-fits, explain why privately; don't invent a finding.
+local symptom. A repair can close one objection and create another. If the
+contract and cost fit, explain why privately.
 
 Keep the first reading intact. For each open D ID reopen the cited code, follow
 a real caller and check the strongest evidence against the observation. What
