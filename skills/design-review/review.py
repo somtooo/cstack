@@ -275,6 +275,11 @@ def investigate_names(checkout, folder, request, report, session, brief):
 
 def design_exchange(request):
     text = ''
+    if previous := request.get('previous_head'):
+        text += (f'\nLast completed pair: {previous}. Inspect git diff {previous} {request["head"]} '
+                 'for new responsibilities, even if the previous review had no objections. '
+                 'Judge their necessity against the feature base and brief. If the old commit is '
+                 'unavailable, state that limit and use the full feature diff.')
     if request.get('previous_design'):
         text += '\nLast completed review (status, revision, public text by ID):\n' + json.dumps(request['previous_design'])
 
@@ -530,6 +535,8 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
     resume = {r: sessions[phase(request), r] for r in ROLES if (phase(request), r) in sessions}
     require(set(responses or {}) <= set(resume), 'send replies only to their original reviewer')
     request.update(resume=resume, used=list(sessions.values()),
+                   previous_head=next((item['head'] for item in reversed(history)
+                                       if item['mode'] != 'challenge' and item['complete']), None),
                    previous_design=previous.get((phase(request), 'design'), {}),
                    prior_architecture=next((item['active_architecture'] for item in reversed(history)
                                             if 'active_architecture' in item), []),

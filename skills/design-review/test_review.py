@@ -171,6 +171,20 @@ class RunnerTests(unittest.TestCase):
         history, _, _ = runner['records'](self.history)
         self.assertEqual([turn['prior_architecture'] for turn in history], [[], ['D1'], ['D1'], []])
 
+    def test_clean_pair_still_supplies_the_revision_on_an_interrupted_recheck(self):
+        self.launch()
+        previous = self.head
+        self.head = self.commit('fn revised() {}')
+        with patch.dict(os.environ, FAIL_SECOND='1'), self.assertRaisesRegex(ValueError, 'recheck exited'):
+            self.launch()
+        self.launch()
+        history, _, _ = runner['records'](self.history)
+        self.assertEqual([turn['previous_head'] for turn in history], [None, previous, previous])
+        self.assertEqual(history[-1]['previous_design'], {})
+        for turn in ['prompt', 'reconsider.prompt']:
+            prompt = (self.history / 'launch-0003' / 'design' / turn).read_text()
+            self.assertIn(f'git diff {previous} {self.head}', prompt)
+
     def test_identical_open_objection_keeps_the_original_comparison(self):
         with patch.dict(os.environ, ISSUE='design', ARCH='1'):
             self.launch()
