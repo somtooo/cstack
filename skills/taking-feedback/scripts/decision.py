@@ -93,9 +93,13 @@ def strings(values, name, nonempty=False):
         text(value, name)
 
 
+def normalize(passage):
+    return ' '.join(passage.split())
+
+
 def quoted(passage, document, label):
     text(passage, label)
-    require(' '.join(passage.split()) in ' '.join(document.split()),
+    require(normalize(passage) in normalize(document),
             f'{label} must quote the supplied document')
 
 
@@ -150,7 +154,10 @@ def check_comparison(record, brief, sources):
     text(record.get('reason'), 'why the cost is worth paying and what would change the choice')
 
 
-def validate(plan, *, legacy_receipt=False):
+RECEIPT_VERSION = 3
+
+
+def validate(plan, *, receipt_version=RECEIPT_VERSION):
     require(isinstance(plan, dict) and plan.get('version') == 1, 'unsupported decision format')
     require(plan.get('status') == 'ready', 'decision is still draft or blocked')
     verify(plan.get('requirements'))
@@ -176,10 +183,13 @@ def validate(plan, *, legacy_receipt=False):
         quoted(problem['requirement'], brief, 'requirement')
     sources = {item['path'] for item in evidence}
     comparison = plan.get('comparison')
+    compared_outcomes = set()
     if comparison is not None:
         verify(comparison)
-        check_comparison(json.loads(Path(comparison['path']).read_text()), brief, sources)
-    elif not legacy_receipt and cause == 'user-request' and choice in ('local-change', 'rewrite'):
+        options = json.loads(Path(comparison['path']).read_text())
+        check_comparison(options, brief, sources)
+        compared_outcomes = {normalize(quote) for quote in options['outcomes'].values()}
+    elif receipt_version >= 2 and cause == 'user-request' and choice in ('local-change', 'rewrite'):
         text(plan.get('mechanical'), 'comparison or why this edit involves no design choice')
     for name in ('simpler_option', 'reason', 'owner', 'trigger', 'validation'):
         text(plan.get(name), name)
@@ -201,6 +211,10 @@ def validate(plan, *, legacy_receipt=False):
     require(isinstance(complexity.get('added'), list), 'complexity.added must be a list')
     for addition in complexity['added']:
         check_case(addition, brief, sources)
+        if receipt_version >= 3:
+            require(compared_outcomes, 'complexity.added requires a design comparison, even for repairs')
+            require(normalize(addition['requirement']) in compared_outcomes,
+                    'each complexity.added requirement must match a full comparison outcome quote')
     tests = plan.get('tests', {})
     require(isinstance(tests, dict), 'tests must be an object')
     strings(tests.get('reuse'), 'tests.reuse')
@@ -215,9 +229,9 @@ def validate(plan, *, legacy_receipt=False):
 
 
 def check(receipt, root, *, delivery=False, require_changes=False):
-    require(isinstance(receipt, dict) and receipt.get('version') in (1, 2), 'invalid decision receipt')
+    require(isinstance(receipt, dict) and receipt.get('version') in (1, 2, RECEIPT_VERSION), 'invalid decision receipt')
     plan = receipt.get('decision')
-    validate(plan, legacy_receipt=receipt['version'] == 1)
+    validate(plan, receipt_version=receipt['version'])
     before = receipt.get('before', {})
     current = source(root)
     require(before.get('scheme') == 'decision-v1' and before.get('root') == current['root'],
@@ -287,7 +301,7 @@ def main():
         outside_source(args.out, args.root)
         plan = json.loads(Path(args.plan).read_text())
         validate(plan)
-        write_new(args.out, {'version': 2, 'decision': plan, 'before': source(args.root)})
+        write_new(args.out, {'version': RECEIPT_VERSION, 'decision': plan, 'before': source(args.root)})
         print('RECORDED before edits. Read the reasoning; this is not design approval.')
     else:
         changed = check(json.loads(Path(args.receipt).read_text()), args.root, delivery=args.delivery)

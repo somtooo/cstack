@@ -77,6 +77,12 @@ useful tests and what you learned, even if you replace everything else. During
 feature delivery, [record the comparison](../iterative-implementation/references/implementation-record.md)
 before editing. Respond to the original reviewers by ID.
 
+Even a local repair can create a new responsibility. Before adding state, a guard,
+a hook or a caller obligation, [compare designs](references/decision.md). Would the
+repair still be necessary if you changed the decision that caused the failure?
+Compare complete ways to meet the original need, not a working patch against a
+shortcut you already know fails.
+
 First consider deleting unnecessary behavior or [reusing an existing operation](../principle-reuse-before-you-build/SKILL.md). A
 local correction is enough if it enforces the rule wherever it applies. If callers
 must coordinate to keep it true, use [architect](../architect/SKILL.md) to reconsider

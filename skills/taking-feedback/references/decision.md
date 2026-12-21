@@ -18,7 +18,8 @@ python3 /path/to/taking-feedback/scripts/decision.py check /evidence/choice-befo
 
 `init` and `record` never overwrite files. The receipt embeds the answered decision,
 requirements/evidence hashes and pre-edit source contents. It is separate from test
-receipts. New receipts use version 2; version 1 records still verify their original checks without claiming a comparison. The source fingerprint scheme is `decision-v1`. Do not compare its hashes with
+receipts. New receipts use version 3. Versions 1 and 2 still verify under their
+original rules. The source fingerprint scheme is `decision-v1`. Do not compare its hashes with
 other tools' opaque source hashes.
 
 ## Compare designs before choosing
@@ -50,6 +51,17 @@ Put the printed descriptor in the slice decision's `comparison`. Include the
 same retained project sources in `problem.evidence`. A requested `local-change`
 or `rewrite` needs this record or a `mechanical` explanation of why there is
 no design choice. Don't fabricate alternatives for mechanical edits.
+
+Whenever `complexity.added` is nonempty, include a comparison regardless of cause,
+choice or `mechanical`. For each addition, copy the full quote from the relevant
+`outcomes` entry into `requirement`, not its ID or a fragment. Quote enough to say
+what the user can rely on. The checker matches the text; you must check its meaning.
+Adding a test alone doesn't trigger this rule.
+
+For a repair, ask what created the need for the extra machinery. Could changing
+or removing that earlier decision solve the problem instead? Trace both designs
+through the original task and the failure. Include what each caller must now do.
+Reuse an earlier comparison only if it already covers this decision.
 
 ## Check what justifies an addition
 

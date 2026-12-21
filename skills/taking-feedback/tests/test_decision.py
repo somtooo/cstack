@@ -59,16 +59,19 @@ class DecisionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'input changed'):
             decision.check(self.receipt, self.root)
 
-    def test_comparison_covers_both_outcomes_and_binds_sources(self):
+    def comparison(self):
         option = dict(design='Adjust the existing read.', benefit='Uses existing state.',
                       cost='Changes all readers.', coverage={'read':'Use the corrected lookup.',
                       'preserve':'Retain the independent neighboring key.'})
-        comparison = dict(project_search='Read the public lookup contract.',
+        return dict(project_search='Read the public lookup contract.',
             constraints=[dict(kind='required', source=str(self.notes), quote='supported fixture operation',
                               effect='The operation must remain callable.')],
             outcomes=dict(read='Return the requested value', preserve='preserve neighboring values'),
             narrower=option, alternative=dict(option, design='Replace the store.'),
             chosen='narrower', reason='Reuse the existing lookup while keys remain independent.')
+
+    def test_comparison_covers_both_outcomes_and_binds_sources(self):
+        comparison = self.comparison()
         self.plan['problem']['cause'] = 'user-request'
         with self.assertRaisesRegex(ValueError, 'comparison'):
             decision.validate(self.plan)
@@ -136,6 +139,30 @@ class DecisionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requirement must quote'):
             decision.validate(self.plan)
 
+    def test_new_responsibilities_require_comparison_even_for_repairs(self):
+        case = dict(scenario='Return the requested value', reason='Avoid changing adjacent keys.',
+                    requirement='preserve neighboring values', basis='brief')
+        self.plan['complexity']['added'] = [case]
+        self.plan['mechanical'] = 'Only reuse the existing lookup.'
+        for cause in ('feature-regression', 'required-prerequisite', 'user-request'):
+            for choice in ('local-change', 'rewrite', 'reuse', 'remove'):
+                with self.subTest(cause=cause, choice=choice):
+                    self.plan['problem']['cause'] = cause
+                    self.plan['choice'] = choice
+                    with self.assertRaisesRegex(ValueError, 'comparison'):
+                        decision.validate(self.plan)
+        self.plan['problem']['cause'] = 'feature-regression'
+        self.plan['choice'] = 'local-change'
+        self.plan['complexity']['added'].append(dict(case, requirement='Return'))
+        self.assertEqual(decision.check(dict(self.receipt, version=2), self.root), [])
+        path = self.directory / 'options.json'
+        path.write_text(json.dumps(self.comparison()))
+        self.plan['comparison'] = decision.artifact(path)
+        with self.assertRaisesRegex(ValueError, 'full comparison outcome'):
+            decision.check(dict(self.receipt, version=3), self.root)
+        self.plan['complexity']['added'][1]['requirement'] = 'Return the\nrequested value'
+        self.assertEqual(decision.check(dict(self.receipt, version=3), self.root), [])
+
     def test_additions_need_support_beyond_a_test_setup(self):
         for group, field in [('tests', 'add'), ('complexity', 'added')]:
             with self.subTest(group=group):
@@ -149,6 +176,10 @@ class DecisionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'support must quote'):
                     decision.validate(plan)
                 case['support'] = 'supported fixture operation'
+                if group == 'complexity':
+                    path = self.directory / 'options.json'
+                    path.write_text(json.dumps(self.comparison()))
+                    plan['comparison'] = decision.artifact(path)
                 decision.validate(plan)
                 case['source'] = str(self.brief)
                 with self.assertRaisesRegex(ValueError, 'retained evidence'):
