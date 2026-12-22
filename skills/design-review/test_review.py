@@ -41,6 +41,13 @@ if investigation.exists():
     print(json.dumps(dict(event='init', conversation_id=session)))
     print(json.dumps(dict(event='result', result=dict(status='SUCCESS', conversation_id=session))))
     sys.exit()
+if 'thinking aloud before editing' in sys.argv[-1]:
+    assert root.name == 'review-design' and sys.argv[sys.argv.index('--conversation')+1] == root.name
+    session = os.getenv('SESSION', root.name)
+    print(json.dumps(dict(event='init', conversation_id=session)))
+    response = dict(sources=[os.getenv('SITE','source.rs#L1')], reply=os.getenv('REPLY','Only the first caller needs this guarantee.'))
+    print(json.dumps(dict(event='result', result=dict(status='SUCCESS', conversation_id=session, response=json.dumps(response)))))
+    sys.exit()
 file = next(root.glob('.launch-*.json'))
 report = json.loads(file.read_text())
 role = report['role']
@@ -146,6 +153,26 @@ class RunnerTests(unittest.TestCase):
     def launch(self, mode='full', **options):
         return runner['launch_review'](self.history, mode, 'Review ownership', root=self.root,
             base=self.base, head=self.head, brief='Complete an operation', **options)
+
+    def test_pre_edit_discussion_does_not_review_or_accept_code(self):
+        def discuss():
+            return runner['discuss'](self.history, 'D1: both callers can lose a notification.')
+        with patch.dict(os.environ, ISSUE='design', FAIL='naming'), self.assertRaises(ValueError):
+            self.launch()
+        with self.assertRaisesRegex(ValueError, 'finish the review pair'):
+            discuss()
+        self.launch()
+        before = runner['records'](self.history)
+        for invalid in [dict(SESSION='other'), dict(SITE='source.rs#L999'), dict(REPLY='Use a shared helper.')]:
+            with patch.dict(os.environ, invalid), self.assertRaises(ValueError):
+                discuss()
+        self.assertIn('first caller', discuss()['reply'])
+        self.assertEqual(before, runner['records'](self.history))
+        with self.assertRaisesRegex(ValueError, 'already discussed'):
+            discuss()
+        self.head = self.commit('fn new_version() {}')
+        with self.assertRaisesRegex(ValueError, 'clean committed candidate'):
+            discuss()
 
     def test_reopened_architecture_question_requires_a_fresh_answer(self):
         with patch.dict(os.environ, ISSUE='design', ARCH='1'):

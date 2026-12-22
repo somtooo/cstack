@@ -67,6 +67,13 @@ Trace the actual caller or test the assumption. If a convention has an exception
 show why it applies here. An explanation of how the code works doesn't establish
 why the system needs it. Keep the decision when the evidence supports it.
 
+A design review is a conversation about a decision. Answer the reviewer in
+terms they can check: “The trace shows a second charge. It doesn't tell us
+which caller retried. Both proposals assume the client did. What distinguishes
+that from a server retry?” If the answer would change the design, [take the
+argument back to the reviewer](../iterative-implementation/references/slice-review.md)
+before building on it. Test the premise, not the reviewer's authority.
+
 When the architecture is challenged, stop before patching examples. Rerun
 [Architect](../architect/SKILL.md) from the original source. For each disputed
 responsibility, what breaks if you discard this part? Where could the original

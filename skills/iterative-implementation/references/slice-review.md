@@ -63,6 +63,27 @@ stopped and run `python3 ../design-review/review.py --recover /evidence/reviews`
 first. Never reset history to get more rounds. Finish older histories using their
 original launcher; they cannot certify this format.
 
+## Talk through a consequential decision before editing
+
+When an architecture objection would change how callers cooperate, take your
+reasoning back to the same reviewer while changing your mind is still cheap.
+After the pair finishes and before `replan`, put the disputed IDs, your evidence
+and the conclusion you're drawing in a short file. Share no secrets, private
+notes or unrelated history. With permission for this extra model call, run
+from the design-review skill:
+
+```sh
+python3 review.py --history /evidence/reviews --discuss /evidence/argument.md
+```
+
+The [reviewer](../../design-review/references/discussion.md) checks your argument
+against the same commit. One exchange per completed pair is enough. It changes
+neither findings nor the four-round limit. Read `discussion-NNNN/answer.json`
+in the history. If interrupted, retry on the unchanged checkout. Without budget,
+record that limit and check the strongest objection yourself. Don't wait for
+agreement. Explain what convinced you or what the evidence still doesn't show
+in your decision. Only a new paired review can assess a changed implementation.
+
 ## Respond and recheck
 
 Read both `concerns.md` files. Respond to observations, not private notes.

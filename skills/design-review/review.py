@@ -169,10 +169,15 @@ def budget(history, mode, limit):
 
 
 def trace_session(path, complete):
+    return read_trace(path, complete)[0]
+
+
+def read_trace(path, complete):
     with path.open() as stream:
         first = json.loads(stream.readline())
         session = first.get('conversation_id')
         require(first.get('event') == 'init' and isinstance(session, str) and session, 'missing init')
+        result = None
         if complete:
             last_line = '{}'
             for line in stream:
@@ -182,7 +187,7 @@ def trace_session(path, complete):
             result = last.get('result', {})
             require(last.get('event') == 'result' and result.get('status') == 'SUCCESS'
                     and result.get('conversation_id') == session, 'incomplete or mismatched result')
-        return session
+        return session, result
 
 
 def preserve(path):
@@ -578,6 +583,49 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
     return evidence(reply)
 
 
+def discuss(directory, argument):
+    """Ask the existing reader about a premise, without reopening or accepting a review."""
+    history, sessions, findings = records(directory)
+    require(history and history[-1].get('format') == FORMAT and history[-1]['complete'],
+            'finish the review pair before discussing the design')
+    request = history[-1]
+    session = sessions['review', 'design']
+    require(any(status not in ('resolved', 'withdrawn')
+                for status, _, _ in findings['review', 'design'].values()), 'no open design question')
+    require(argument.strip(), 'give the reviewer your argument and evidence')
+    root, head = Path(request['root']), request['head']
+    checkout = directory / 'review-design'
+    clean(root, head)
+    clean(checkout, head, reviewer=True)
+    folder = directory / f'discussion-{len(history):04d}'
+    if folder.exists():
+        require(not (folder / 'answer.json').exists(), 'already discussed this revision; read the saved answer')
+        preserve(folder)
+    folder.mkdir()
+    prompt = folder / 'prompt'
+    prompt.write_text((SKILL / 'references/discussion.md').read_text() +
+                      f'\nBase: {request["base"]}. Reviewed commit: {head}.\nAuthor:\n' + argument)
+    trace = folder / 'trace.jsonl'
+    process = invoke(checkout, prompt, trace, session)
+    require(process.returncode == 0, f'discussion exited {process.returncode}')
+    actual, result = read_trace(trace, True)
+    require(actual == session, 'wrong discussion session')
+    clean(checkout, head, reviewer=True)
+    clean(root, head)
+    text = result.get('response', '').strip().removeprefix('```json').removesuffix('```')
+    answer = json.loads(text)
+    require(isinstance(answer, dict) and set(answer) in ({'reply', 'sources'}, {'reply', 'sources', 'question'}),
+            'expected evidence, sources and an optional question')
+    checker['observation'](answer['reply'], 'reply')
+    if 'question' in answer:
+        checker['check_question'](answer['question'], 'discussion')
+    require(isinstance(answer['sources'], list) and answer['sources'], 'cite the disputed code')
+    for source in answer['sources']:
+        checker['check_reference'](checkout, request, source)
+    save(folder / 'answer.json', answer)
+    return answer
+
+
 def options(parser):
     parser.add_argument('--brief', type=Path, required=True)
     parser.add_argument('--design-reply', type=Path)
@@ -599,6 +647,15 @@ def run(args, directory, mode, base, head, binding=None, requirements=None, revi
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    if any(arg.split('=')[0] == '--discuss' for arg in sys.argv[1:]):
+        parser.add_argument('--discuss', type=Path, required=True)
+        parser.add_argument('--history', type=Path, required=True)
+        args = parser.parse_args()
+        try:
+            print(json.dumps(discuss(args.history.resolve(), args.discuss.read_text()), indent=2))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
+            sys.exit(f'BLOCKED: {error}')
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1].split('=')[0] == '--recover':
         parser.add_argument('--recover', type=Path, required=True)
         try:

@@ -196,6 +196,16 @@ def check_necessity(report, request, root):
         check_anchor(root, request['head'], source)
 
 
+def check_question(question, key):
+    require(meaningful(question) and len(question) <= 300 and len(question.splitlines()) == 1
+            and question.endswith('?') and question.count('?') == 1
+            and re.match(r'^(Why|What|Which|Where|How|Who|When)\b', question)
+            and not re.search(r'(?i)^why (?:not|don.t|can.t|wouldn.t)\b|\binstead of\b|'
+                                                      r'^what (?:prevents|stops) (?:us from )?\w+ing\b', question),
+            f'{key}: ask one direct question about the current design, not a proposed fix')
+    observation(question[:-1], f'{key}.question')
+
+
 def check_investigations(report, request, root):
     rows = report['investigations']
     findings = {item['id']: item for item in report['findings']}
@@ -220,14 +230,7 @@ def check_investigations(report, request, root):
                 if findings[key]['status'] in ('risk', 'ambiguity'):
                     require(meaningful(row.get('detail')), f'{key}: share the condition or uncertainty in detail')
                 fields.add('question')
-                question = row.get('question')
-                require(meaningful(question) and len(question) <= 300 and len(question.splitlines()) == 1
-                        and question.endswith('?') and question.count('?') == 1
-                        and re.match(r'^(Why|What|Which|Where|How|Who|When)\b', question)
-                        and not re.search(r'(?i)^why (?:not|don.t|can.t|wouldn.t)\b|\binstead of\b|'
-                                                                  r'^what (?:prevents|stops) (?:us from )?\w+ing\b', question),
-                        f'{key}: ask one direct question about the current design, not a proposed fix')
-                observation(question[:-1], f'{key}.question')
+                check_question(row.get('question'), key)
                 if key in request['prior']['design']:
                     fields.add('reply')
                     reply = row.get('reply')
