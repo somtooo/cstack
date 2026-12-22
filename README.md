@@ -49,9 +49,11 @@ counts only when both finish. Stop after four completed rounds, or sooner if
 the user set a lower limit.
 
 When a review challenges the architecture, the author goes back to the original
-code with everything learned from building the feature. They write a new proposal
-before patching symptoms. The old plan stays on record, but none of its design
-has to survive.
+code with everything learned from building the feature. Before a costly change,
+the author can take a disputed assumption back to the same reviewer. For example,
+agreeing that two totals must match doesn't mean both screens need to store a
+copy. This extra conversation needs permission and doesn't count as a review.
+The author decides what to keep, change or replace and records why before editing.
 
 The [review launcher](skills/iterative-implementation/references/slice-review.md)
 needs `agy` with Neon High access and `uv` for the Rust and Python change inventory.

@@ -154,6 +154,17 @@ class RunnerTests(unittest.TestCase):
         return runner['launch_review'](self.history, mode, 'Review ownership', root=self.root,
             base=self.base, head=self.head, brief='Complete an operation', **options)
 
+    def test_discussion_preserves_the_no_recommendations_rule(self):
+        def parse(**fields):
+            body = json.dumps(dict(reply='The original caller does not retry.', **fields))
+            return runner['parse_answer']('```JSON\n' + body + '\n```', self.root,
+                                          dict(head=self.head, base=self.base))
+        self.assertIn('reply', parse(sources=['base:source.rs#L1'], question=None))
+        with self.assertRaisesRegex(ValueError, 'source anchors'):
+            parse(sources=[None])
+        with self.assertRaisesRegex(ValueError, 'direct question'):
+            parse(sources=['source.rs#L1'], question='Why not add a queue?')
+
     def test_pre_edit_discussion_does_not_review_or_accept_code(self):
         def discuss():
             return runner['discuss'](self.history, 'D1: both callers can lose a notification.')
@@ -166,7 +177,13 @@ class RunnerTests(unittest.TestCase):
         for invalid in [dict(SESSION='other'), dict(SITE='source.rs#L999'), dict(REPLY='Use a shared helper.')]:
             with patch.dict(os.environ, invalid), self.assertRaises(ValueError):
                 discuss()
+        checkout = self.history / 'review-design'
+        (checkout / 'unexpected').write_text('interrupted')
         self.assertIn('first caller', discuss()['reply'])
+        self.assertFalse((checkout / 'unexpected').exists())
+        self.assertTrue(list(self.history.glob('review-design-retained-*/unexpected')))
+        prompt = (self.history / 'discussion-0002/prompt').read_text()
+        self.assertIn('Prior response format error', prompt)
         self.assertEqual(before, runner['records'](self.history))
         with self.assertRaisesRegex(ValueError, 'already discussed'):
             discuss()

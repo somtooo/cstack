@@ -177,7 +177,10 @@ Keep earlier entries. Each contains:
   plan and supporting observation, comparison or test.
 - `counterargument`, `learned`, `replacement`, `repair`, `choice` (`retain` or
   `replace`) and `rationale`. Explain the strongest objection and compare ongoing
-  costs. Retaining a design is valid; explain why the evidence supports it.
+  costs. In `counterargument`, challenge the strongest assumption both options
+  share. In `learned`, explain what you checked, what it rules out and what is
+  still unknown. If the reviewer challenged your reasoning, answer that point.
+  Retaining a design is valid; explain why the evidence supports it.
 - `responsibilities`: an object keyed by each exact `responsibility` linked to
   this ID in the design report's `concepts`. For each, give `base` (a nonempty
   list of `path#L23` references in the feature base), `lost` (the requirement

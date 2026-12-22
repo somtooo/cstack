@@ -81,11 +81,10 @@ def render_findings(report, root):
         blocks.append(f"{finding['id']} · {locations}\n\n{text}")
     if architecture:
         blocks.append(
-            f"Architecture challenge ({', '.join(architecture)}): Explaining how this works isn't enough. "
-            "Go back to the original system. Knowing what you learned building this, would you choose "
-            "this design again? You owe the current implementation nothing. For each objection, show "
-            "what the user or project would lose without that responsibility and why its ongoing cost "
-            "is justified. If the design itself created the need, challenge that decision first."
+            f"Architecture challenge ({', '.join(architecture)}): Knowing what you know now, what "
+            "would you keep, change or replace? Show me where the original system falls short. "
+            "If both designs assume the same costly step, what evidence rules out doing without it? "
+            "Challenge that premise before defending the machinery it creates."
         )
     return '\n\n'.join(blocks) + '\n' if blocks else 'No open concerns.\n'
 

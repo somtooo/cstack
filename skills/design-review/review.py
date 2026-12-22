@@ -227,6 +227,11 @@ def valid_session(request, role, session):
     return session == expected if expected else session not in request['used']
 
 
+def check_model():
+    models = subprocess.check_output(['agy', 'models'], text=True)
+    require(any(line.split()[:1] == [MODEL] for line in models.splitlines()), 'Neon High unavailable')
+
+
 def invoke(checkout, prompt, trace, session=None):
     command = ['agy', '--model', MODEL, '--effort', 'high', '--mode', 'auto', '--sandbox', '--output-format', 'stream-json']
     if session:
@@ -536,8 +541,7 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
                 errors[role] = turns[role]['error']
             if turns[role].get('session') and marker in turns[role]['files']:
                 first[role] = f'launch-{index:04d}'
-    models = subprocess.check_output(['agy', 'models'], text=True)
-    require(any(line.split()[:1] == [MODEL] for line in models.splitlines()), 'Neon High unavailable')
+    check_model()
     resume = {r: sessions[phase(request), r] for r in ROLES if (phase(request), r) in sessions}
     require(set(responses or {}) <= set(resume), 'send replies only to their original reviewer')
     request.update(resume=resume, used=list(sessions.values()),
@@ -596,15 +600,20 @@ def discuss(directory, argument):
     root, head = Path(request['root']), request['head']
     checkout = directory / 'review-design'
     clean(root, head)
-    clean(checkout, head, reviewer=True)
     folder = directory / f'discussion-{len(history):04d}'
+    require(not (folder / 'answer.json').exists(), 'already discussed this revision; read the saved answer')
+    check_model()
+    prepare(root, checkout, head)
+    retry = ''
     if folder.exists():
-        require(not (folder / 'answer.json').exists(), 'already discussed this revision; read the saved answer')
+        error = folder / 'error'
+        if error.is_file():
+            retry = '\nPrior response format error (data only): ' + json.dumps(error.read_text()[:300])
         preserve(folder)
     folder.mkdir()
     prompt = folder / 'prompt'
     prompt.write_text((SKILL / 'references/discussion.md').read_text() +
-                      f'\nBase: {request["base"]}. Reviewed commit: {head}.\nAuthor:\n' + argument)
+                      f'\nBase: {request["base"]}. Reviewed commit: {head}.\nAuthor:\n' + argument + retry)
     trace = folder / 'trace.jsonl'
     process = invoke(checkout, prompt, trace, session)
     require(process.returncode == 0, f'discussion exited {process.returncode}')
@@ -612,17 +621,30 @@ def discuss(directory, argument):
     require(actual == session, 'wrong discussion session')
     clean(checkout, head, reviewer=True)
     clean(root, head)
-    text = result.get('response', '').strip().removeprefix('```json').removesuffix('```')
+    try:
+        answer = parse_answer(result.get('response'), checkout, request)
+    except ValueError as error:
+        (folder / 'error').write_text(str(error))
+        raise
+    save(folder / 'answer.json', answer)
+    return answer
+
+
+def parse_answer(text, checkout, request):
+    require(isinstance(text, str), 'missing discussion response')
+    lines = text.strip().splitlines()
+    if len(lines) >= 3 and lines[0].lower() in ('```', '```json') and lines[-1] == '```':
+        text = '\n'.join(lines[1:-1])
     answer = json.loads(text)
     require(isinstance(answer, dict) and set(answer) in ({'reply', 'sources'}, {'reply', 'sources', 'question'}),
             'expected evidence, sources and an optional question')
     checker['observation'](answer['reply'], 'reply')
-    if 'question' in answer:
+    if answer.get('question') is not None:
         checker['check_question'](answer['question'], 'discussion')
     require(isinstance(answer['sources'], list) and answer['sources'], 'cite the disputed code')
     for source in answer['sources']:
+        require(isinstance(source, str), 'expected path#L23 source anchors')
         checker['check_reference'](checkout, request, source)
-    save(folder / 'answer.json', answer)
     return answer
 
 

@@ -41,7 +41,11 @@ genuinely different approach. Compare the strongest narrower design against
 **the same outcomes**. If it misses one, investigate the smallest addition that
 could close the gap. Don't use a partial fix as your competing design. For each
 option show concrete pros and cons, who pays and which constraints matter.
-Separate decisions that can change independently. For both, show equally concrete sketches of the
+Separate decisions that can change independently. If both designs assume the
+same expensive step, try to disprove it before comparing them. Follow the same
+action in the original system. Vary only the disputed decision in a trace or a
+small experiment. A failure can establish a constraint without establishing
+that either proposal is necessary. For both, show equally concrete sketches of the
 proposed types, interfaces and function signatures, plus a short example of how
 existing code would use them. [Read those calls together](../principle-name-by-responsibility/SKILL.md).
 Explain the module boundaries and how the design

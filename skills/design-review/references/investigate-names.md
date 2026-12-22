@@ -29,8 +29,9 @@ revision before claiming a declaration disappeared.
 
 For flagged names, keep one row per numeric `id`. Add:
 
-- `sources`: candidate anchors like `src/file.rs#L23` relative to `source/`,
-  including the declaration and a separate caller or assertion. If there is only
+- `sources`: current anchors only, like `src/file.rs#L23` relative to `source/`.
+  `base:` anchors are only for string-ID closures. Put comparisons with older
+  code in `evidence`. Cite the declaration and a separate caller or assertion. If there is only
   one source line, add `no_caller` explaining why no separate site exists.
 - `evidence`: a short account of what you found and why. If there is no caller,
   say so and describe the evidence you used instead.
