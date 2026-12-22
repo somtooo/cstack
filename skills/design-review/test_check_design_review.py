@@ -266,6 +266,17 @@ class ReportTests(unittest.TestCase):
             with patch.dict(row, question=question), self.assertRaises(ValueError):
                 validate(self.report, self.request, '.')
         row['question'] = 'Why does each caller decide eligibility?'
+        for status, label in [('risk', 'Conditional risk'), ('ambiguity', 'Open question')]:
+            with patch.dict(self.report['findings'][0], status=status):
+                with self.assertRaisesRegex(ValueError, 'share the condition'):
+                    validate(self.report, self.request, '.')
+                with patch.dict(row, detail='The callers agree today.'):
+                    validate(self.report, self.request, '.')
+                    public = checker['render_findings'](self.report, Path('.'))
+                    self.assertIn(label + ':', public)
+                    self.assertIn('The callers agree today.', public)
+                    self.assertNotIn(row['evidence'], public)
+        row['detail'] = 'The callers agree today.'
         validate(self.report, self.request, '.')
         self.request['prior']['design'] = ['D1']
         with self.assertRaisesRegex(ValueError, 'prior argument'):

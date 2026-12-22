@@ -72,9 +72,13 @@ keeping an earlier observation unchanged. Each value has:
   the author actually gave. Say what the current source confirms and exactly
   what remains unanswered. If there's no defense, compare the change with your
   previous objection. Don't invent a response. Keep separate objections separate.
-- Optionally `detail`: one public line, at most 200 characters. Add a fact only
-  if it changes what the author learns. Check it at every site you name. Don't
-  restate the question, speculate, recommend a fix or describe alternatives.
+- `detail`: one public line, at most 200 characters. Required for `risk` and
+  `ambiguity`, optional for `problem`. Tell the author what limits your claim.
+  For a risk, name the condition needed for harm. For an open question, say
+  what still works or what the contract leaves undecided. Include counterevidence
+  even on a new ID. Don't bury it in private notes or assume the answer in your
+  question. No recommendations. Example: “The export still excludes refunds.
+  The brief doesn't say whether the on-screen total includes them.”
 - **Only if the premise was factually false**, give `mistake` instead of all public fields:
   an object with `premise` (quote at least 12 characters verbatim from that
   finding's `evidence`) and `contradiction` (the source fact that disproves it).

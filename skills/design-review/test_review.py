@@ -91,6 +91,7 @@ if role == 'design':
         for item in report['findings']:
             if item['status'] == 'ambiguity' and not os.getenv('MISTAKE'):
                 row = report['investigations'][item['id']]
+                row['detail'] = 'The contract specifies the result but not who decides.'
                 row['question'] = 'What requires two owners of this decision?'
                 if "Prior published IDs: ['D1']" in sys.argv[-1]:
                     row['reply'] = 'The revised caller still decides independently.'

@@ -527,7 +527,7 @@ class PlanGateTests(unittest.TestCase):
             triage.write_text(f'D1: {verdict} The cited call already owns this operation.')
             self.manifest['review'] = dict(reply=json.loads(reply.stdout), triage=gate.descriptor(triage), disposition='no-blocking-findings')
             if allowed:
-                self.manifest['review']['disagreements'] = {'D1': dict(launch=2, objection='The caller repeats this rule. What requires two owners of this decision?',
+                self.manifest['review']['disagreements'] = {'D1': dict(launch=2, objection='The caller repeats this rule. The contract specifies the result but not who decides. What requires two owners of this decision?',
                     counterargument='Both sites could diverge.', checked='Read both call paths.',
                     decision='Both delegate to the same owner.', evidence=gate.descriptor(self.proof))}
             self.manifest_path.write_text(json.dumps(self.manifest))

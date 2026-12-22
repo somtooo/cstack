@@ -72,6 +72,9 @@ def render_findings(report, root):
             blocks.append(f"{finding['id']} · {locations}\n\n{finding['evidence']}{suffix}")
             continue
         text = public_observation(report, finding)
+        if status in ('risk', 'ambiguity'):
+            label = 'Conditional risk' if status == 'risk' else 'Open question'
+            locations = f'{label}: {locations}'
         if finding['id'] in report.get('principles', {}).get('architecture', []):
             architecture.append(finding['id'])
             text = 'Architecture: ' + text
@@ -214,6 +217,8 @@ def check_investigations(report, request, root):
             if 'detail' in row:
                 fields.add('detail')
             if request.get('format') == 'paired':
+                if findings[key]['status'] in ('risk', 'ambiguity'):
+                    require(meaningful(row.get('detail')), f'{key}: share the condition or uncertainty in detail')
                 fields.add('question')
                 question = row.get('question')
                 require(meaningful(question) and len(question) <= 300 and len(question.splitlines()) == 1
