@@ -13,6 +13,15 @@ and which follow from the chosen design? Trace how one new responsibility leads
 to another. Record any whole-design concern under `architecture` now. A reason
 for each part doesn't explain why the system needs all of them together.
 
+Pick the most expensive coordination in the change. Trace one action in order.
+Where does the implementation first create work that later steps have to undo,
+preserve or reconcile? Check which events must happen in that order. A caller
+that already does them in that order only proves what happens today. What
+requirement or independent contract would break if the decision changed?
+If the cost is material and that link is missing, record the specific choice
+and its consequence under `architecture`. Ask about that choice during
+investigation. Don't assume another design would work.
+
 ## Account for the complete change
 
 Read every changed file, including tests, configuration, docs and deleted code.

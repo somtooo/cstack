@@ -51,6 +51,9 @@ keeping an earlier observation unchanged. Each value has:
   withdrawing them, add two private strings. In `removed`, say what obligation
   disappeared or why it didn't. In `remaining`, trace where the work went and
   weigh the current burden against the original need and project constraints.
+  Check the choice that first created that burden. Does the evidence require
+  that sequence or owner, or explain only how the later steps cope with it?
+  Verify the actual implementation even if you agreed with the plan.
   Cite current callers in `sources`. If a serious cost survives, don't bury it
   here. Reopen the same objection or link a different one under `architecture`.
   If the trade-off now fits, explain why without inventing a finding.

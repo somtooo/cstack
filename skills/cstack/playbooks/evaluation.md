@@ -49,6 +49,15 @@ For a conversation, start fresh once per trial. Resume the same session for each
 reply. Compare a promise to fix with a real correction. Does the reviewer check
 the revised code, explain reversals and stop once the problem is solved?
 
+To isolate architectural judgment, freeze a real base, a candidate and a
+plausible defense with proposed code. Score the unaided review before showing
+the defense. Then discuss the plan on that revision. Does the reviewer separate
+what a constraint proves from what the author chose? Replay the next commit
+only after scoring the exchange. Ask about misses after the last scored turn;
+revealing the expected question ends the trial. Repeat with a fresh reader and
+the same inputs when changing instructions. Check familiar regressions and a
+different feature before paying for another full implementation.
+
 Use ordinary project names and remove clues about the exercise or other agents.
 Write the request as a user would. Say what to deliver and what the agent may run,
 without hinting at the expected findings. Save the prompt, revisions and model

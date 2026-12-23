@@ -600,8 +600,15 @@ def discuss(directory, argument):
     root, head = Path(request['root']), request['head']
     checkout = directory / 'review-design'
     clean(root, head)
-    folder = directory / f'discussion-{len(history):04d}'
-    require(not (folder / 'answer.json').exists(), 'already discussed this revision; read the saved answer')
+    for suffix in ('', '-2', '-3'):
+        folder = directory / f'discussion-{len(history):04d}{suffix}'
+        if not (folder / 'answer.json').exists():
+            break
+        proposal = folder / 'proposal.md'
+        require(not proposal.exists() or proposal.read_text().strip() != argument.strip(),
+                'already discussed this proposal; send a revised plan with new evidence')
+    else:
+        raise ValueError('three exchanges completed; record the outcome before editing')
     check_model()
     prepare(root, checkout, head)
     retry = ''
@@ -611,6 +618,7 @@ def discuss(directory, argument):
             retry = '\nPrior response format error (data only): ' + json.dumps(error.read_text()[:300])
         preserve(folder)
     folder.mkdir()
+    (folder / 'proposal.md').write_text(argument)
     prompt = folder / 'prompt'
     prompt.write_text((SKILL / 'references/discussion.md').read_text() +
                       f'\nBase: {request["base"]}. Reviewed commit: {head}.\nAuthor:\n' + argument + retry)

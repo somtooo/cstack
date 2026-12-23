@@ -80,9 +80,12 @@ As lead, follow the [review guide](references/slice-review.md) for every launch.
 Keep one conversation per role during implementation. Use [taking-feedback](../taking-feedback/SKILL.md)
 to investigate each finding. Tell the reviewer what changed, what you disagree
 with and why. Commit verified repairs and return to that conversation for rechecks.
-An `Architecture:` question means stop before repairs. If authorized, [discuss
-consequential assumptions](references/slice-review.md) before settling on a design. Rerun [Architect](../architect/SKILL.md)
-from the feature base. [Record the new proposal](references/implementation-record.md)
+A new, reopened or materially changed `Architecture:` question means stop
+before repairs. Keep the prior comparison for an unchanged objection.
+Rerun [Architect](../architect/SKILL.md) for each fresh challenge
+from the feature base. [Discuss the revised plan](references/slice-review.md)
+with the same design reviewer within the authorized budget, then
+[record the resulting proposal](references/implementation-record.md)
 with `replan`. You may discard every part of the implementation. If you do,
 replace it in the same checkout and review history, preserving unrelated work,
 the requirements and useful tests. Repeat when another decision is challenged.

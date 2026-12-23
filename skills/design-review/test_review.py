@@ -41,7 +41,7 @@ if investigation.exists():
     print(json.dumps(dict(event='init', conversation_id=session)))
     print(json.dumps(dict(event='result', result=dict(status='SUCCESS', conversation_id=session))))
     sys.exit()
-if 'thinking aloud before editing' in sys.argv[-1]:
+if 'Reviewed commit:' in sys.argv[-1] and 'Author:' in sys.argv[-1]:
     assert root.name == 'review-design' and sys.argv[sys.argv.index('--conversation')+1] == root.name
     session = os.getenv('SESSION', root.name)
     print(json.dumps(dict(event='init', conversation_id=session)))
@@ -187,6 +187,15 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(before, runner['records'](self.history))
         with self.assertRaisesRegex(ValueError, 'already discussed'):
             discuss()
+        for n in (2, 3):
+            plan = f'D1: revised proposal {n}'
+            runner['discuss'](self.history, plan)
+            folder = self.history / f'discussion-0002-{n}'
+            self.assertEqual((folder / 'proposal.md').read_text(), plan)
+            self.assertIn(plan, (folder / 'prompt').read_text())
+        with self.assertRaisesRegex(ValueError, 'three exchanges'):
+            runner['discuss'](self.history, 'D1: fourth proposal')
+        self.assertEqual(before, runner['records'](self.history))
         self.head = self.commit('fn new_version() {}')
         with self.assertRaisesRegex(ValueError, 'clean committed candidate'):
             discuss()

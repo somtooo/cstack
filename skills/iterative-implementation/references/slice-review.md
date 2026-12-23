@@ -65,31 +65,44 @@ original launcher; they cannot certify this format.
 
 ## Talk through a consequential decision before editing
 
-When an architecture objection would change how callers cooperate, take your
-reasoning back to the same reviewer while changing your mind is still cheap.
-After the pair finishes and before `replan`, put the disputed IDs, your evidence
-and the conclusion you're drawing in a short file. Share no secrets, private
-notes or unrelated history. With permission for this extra model call, run
-from the design-review skill:
+Check the [reconsideration rules](implementation-record.md) after the pair.
+For an identical open objection, retain its comparison and respond on recheck.
+For new or reopened objections and changes to the evidence or responsibilities,
+write the fresh Architect proposal before editing. Send the same design reviewer the actual plan file.
+Identify the disputed IDs. Trace a real caller in the base and reviewed code,
+then show proposed interfaces, caller code and the order of operations for
+each serious alternative. Label sketches. Explain ownership, failure and
+interruption, which work disappears, remaining costs and how to verify behavior.
+Separate user requirements and platform constraints from choices you can change.
+Omit secrets, private notes and unrelated history. Within the authorized model
+budget, run from the design-review skill:
 
 ```sh
-python3 review.py --history /evidence/reviews --discuss /evidence/argument.md
+python3 review.py --history /evidence/reviews --discuss /evidence/proposal-v1.md
 ```
 
 The [reviewer](../../design-review/references/discussion.md) checks your argument
-against the same commit. One exchange per completed pair is enough. It changes
-neither findings nor the four-round limit. Read `discussion-NNNN/answer.json`
-in the history. If interrupted, retry on the unchanged checkout. Without budget,
-record that limit and check the strongest objection yourself. Don't wait for
-agreement. Explain what convinced you or what the evidence still doesn't show
-in your decision. Only a new paired review can assess a changed implementation.
+against the same commit. Read the printed answer. Investigate any remaining
+question. If new evidence changes the argument, send a new complete version
+with the same command, explaining what changed. Preserve each version. Aim
+for agreement before coding. Stop when settled, when neither side has new
+evidence, or after three successful exchanges per pair. The history retains
+`discussion-NNNN/answer.json`, then sibling folders ending in `-2` and `-3`.
+Retry interrupted exchanges on the unchanged checkout.
+
+Record the outcome and any remaining disagreement in the final proposal for
+`replan`. With no discussion budget, record the limit and test the strongest
+objection yourself. The author owns the decision. Escalate unresolved product
+choices to the user when guessing would be costly. Discussion never closes
+findings, involves the naming reader or spends another implementation round.
+Only a new paired review can assess changed code.
 
 ## Respond and recheck
 
 Read both `concerns.md` files. Respond to observations, not private notes.
 [Investigate feedback](../../taking-feedback/SKILL.md) and follow the
-[implementation record](implementation-record.md), including `replan` before
-repairing a challenged architecture. Commit verified changes, then return to
+[implementation record](implementation-record.md), including `replan` for
+fresh challenges before editing. Commit verified changes, then return to
 both readers. This includes renames. If nothing changed, account for all IDs and
 check acceptance against the reviewed revision. After four rounds report open
 issues and unreviewed changes rather than asking for a fifth or claiming success.

@@ -14,6 +14,16 @@ what changed or why it stayed, and the contract to preserve. Ask:
 > Check the consequences of the repair against the brief. Keep the same IDs and
 > report observations only. No recommendations. Read tests as source. Don't run them.
 
+If a substantive repair raises an architectural objection, settle the design
+before paying for another implementation. During paired review follow the
+[plan discussion](../../iterative-implementation/references/slice-review.md)
+and its ledger rules. For a standalone repair use that same proposal format
+and stopping rule in the existing authorized reviewer conversation, without
+creating a paired history. Ask the reader to check the choice that makes the
+later coordination necessary against the original behavior and callers.
+Retain the versions and outcome with the repair decision. A plan discussion
+cannot verify the repaired source or satisfy the repair gate.
+
 The author runs and records the behavioral checks. A separate substantive
 [repair gate](repair-gate.md) also needs independent inspection of specific
 obligations. Include neutral obligation IDs and preservation promises in scope
