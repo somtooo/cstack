@@ -63,7 +63,7 @@ class PairedDeliveryTests(unittest.TestCase):
         plan.write_text(f'# V2\nAction: {action}\nRequest: "Confirm every operation."\nDecision: D1 notify once\n'
                         'Alternatives:\n- Coordinate two writers\nVerification: count events\nLimitations:\n- Offline only')
         with patch.dict(os.environ, PLAN_STATUS='agreed'):
-            self.runner['discuss'](self.pair.history,plan.read_text())
+            self.pair.discuss(plan.read_text())
         self.runner['approve'](self.pair.history,plan)
         return self.review()
 
@@ -76,6 +76,21 @@ class PairedDeliveryTests(unittest.TestCase):
         review = self.approved('essential','retain')
         with self.assertRaisesRegex(ValueError, 'outstanding essential'):
             gate.check_paired_review(review, self.current)
+        with self.assertRaisesRegex(ValueError, 'already reviewed'):
+            self.pair.launch('focused', original=self.request)
+        with patch.dict(os.environ, RESOLVE='design'):
+            self.pair.launch(original=self.request)
+        history = self.runner['records'](self.pair.history)[0]
+        self.assertEqual([r['round'] for r in history], [1, 2])
+        self.assertEqual(history[0]['head'], history[1]['head'])
+        gate.check_paired_review(self.review(2), self.current)
+        with self.assertRaisesRegex(ValueError, 'already reviewed'):
+            self.pair.launch(original=self.request)
+
+    def test_essential_change_still_needs_a_revision(self):
+        self.approved('essential','change')
+        with self.assertRaisesRegex(ValueError, 'already reviewed'):
+            self.pair.launch(original=self.request)
 
     def test_retained_design_preserves_multiline_limitations(self):
         gate.check_paired_review(self.approved('decision','retain'), self.current)

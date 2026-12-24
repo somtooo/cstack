@@ -5,6 +5,10 @@ description: Review a committed change with two independent readers. One flags a
 
 # Design review
 
+For a paired review, the lead [hands each task to a subagent](../iterative-implementation/references/slice-review.md#hand-off-each-pending-task)
+using the authorized model. Resume the same two children throughout. A reader
+receiving a task completes only its own prompt.
+
 Decide whether the structure fits the job. The author investigates, decides what to change and verifies the result.
 **No recommendations.** State what smells and why, then stop. No proposed fix,
 rename, alternative design or advice phrased as a question. This applies to both

@@ -2,9 +2,7 @@
 """Run paired source reviews with one continuing conversation per reader."""
 import argparse
 from collections import defaultdict, deque
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
-import io
 from itertools import count
 import json
 import re
@@ -16,7 +14,6 @@ import sys
 from uuid import uuid4
 
 SKILL = Path(__file__).resolve().parent
-providers = runpy.run_path(str(SKILL / 'providers.py'))
 ROLES = ('naming', 'design')
 FORMAT = 'paired'
 TWO_STAGE_DESIGN = ('reconsidered', 'survey', 'smells', 'obligations', 'constraints', 'architecture', FORMAT)
@@ -62,8 +59,13 @@ def remaining_roles(history, request):
         return list(ROLES)
     previous = history[-1]
     if previous['complete']:
-        require((previous['mode'] == 'focused' and request['mode'] == 'full'
-                 and not needs_change(request.get('agreement'))) or
+        agreement = request.get('agreement')
+        # Evidence can refute an essential finding without a source edit.
+        # Only the pair can close it, even after both sides agree to retain.
+        reassess = (agreement and previous['head'] == request['head'] and
+                    'essential' in previous.get('priorities', {}).values())
+        require((request['mode'] == 'full' and not needs_change(agreement)
+                 and (previous['mode'] == 'focused' or reassess)) or
                 git(request['root'], 'rev-parse', previous['head'] + '^{tree}') !=
                 git(request['root'], 'rev-parse', request['head'] + '^{tree}'),
                 'already reviewed this commit; resolve the findings or review a revised commit')
@@ -83,7 +85,7 @@ def records(directory, *, architecture=None):
         request = json.loads(path.read_text())
         if request.get('format') == FORMAT and history and history[-1]['mode'] != 'challenge':
             prior = history[-1]
-            for field in ('original', 'reader', 'root'):
+            for field in ('original', 'reader', 'root', 'transport'):
                 require(request.get(field) == prior.get(field), f'changed {field} in review history')
             if 'original' in prior and prior['complete']:
                 require(request.get('agreement') == check_discussion(directory, index-1, prior),
@@ -96,7 +98,7 @@ def records(directory, *, architecture=None):
         if request['mode'] == 'challenge':
             continue
         result = path.with_name(f'reply-{index:04d}.json')
-        require(result.exists(), 'unfinished launch: recover it before spending again')
+        require(result.exists(), 'unfinished launch: complete pending tasks with --advance or recover it before spending again')
         reply = json.loads(result.read_text())
         require(reply['launch'] == evidence(path) and set(reply['roles']) == set(request['roles']), 'mismatched launch')
         for role, turn in reply['roles'].items():
@@ -194,6 +196,10 @@ def trace_session(path, complete):
 def read_trace(path, complete):
     with path.open() as stream:
         first = json.loads(stream.readline())
+        if first.get('event') == 'handoff':
+            session = first['session']
+            require(session and not stream.read().strip(), 'invalid subagent handoff')
+            return session, dict(response=first.get('response'))
         session = first.get('conversation_id')
         require(first.get('event') == 'init' and isinstance(session, str) and session, 'missing init')
         result = None
@@ -246,8 +252,29 @@ def valid_session(request, role, session):
     return session == expected if expected else session not in request['used']
 
 
-def invoke(request, checkout, prompt, trace, session=None):
-    return providers['invoke'](request['reader'], checkout, prompt, trace, session)
+def task(request, role, checkout, prompt, output, session):
+    return dict(role=role, model=request['reader'], session=session,
+                checkout=str(checkout), prompt=str(prompt), output=str(output))
+
+
+def handoff(trace, job, session, response=None):
+    """Record what the author submitted. This is not a provider transcript."""
+    with trace.open('x') as stream:
+        print(json.dumps(dict(event='handoff', session=session, task=job, response=response)), file=stream)
+
+
+def dispatch(directory, launch, jobs):
+    files = [launch]
+    for job in jobs:
+        prompt = Path(job['prompt'])
+        files.append(prompt)
+        for name in ('draft.json', 'blind.json', 'proposal.md', 'experiment.json', 'trace.jsonl'):
+            if (prompt.parent / name).exists():
+                files.append(prompt.parent / name)
+    pending = directory/'pending.json'
+    require(not pending.exists(), 'finish the pending handoff with --advance')
+    save(pending, dict(tasks=jobs, inputs=[evidence(p) for p in files]))
+    return dict(pending=jobs)
 
 
 def retry_note(request, role, *, blind=False):
@@ -281,10 +308,11 @@ def investigate_names(checkout, folder, request, report, session, brief):
     rows.extend({'id': item['id'], 'status': item['status']} for item in report['findings']
                 if item['status'] in ('resolved', 'withdrawn'))
     save(output, rows)
-    trace = folder / 'investigate.jsonl'
-    process = invoke(request, checkout, prompt, trace, session)
-    require(process.returncode == 0, f'investigation exited {process.returncode}')
-    require(trace_session(trace, True) == session, 'wrong investigation session')
+    return task(request, 'naming', checkout, prompt, output, session)
+
+
+def collect_names(checkout, folder, request, report):
+    source, output = checkout/'source', checkout/'investigation.json'
     require(set(checkout.iterdir()) == {source, output}, 'unexpected files during naming investigation')
     clean(source, request['head'], reviewer=True)
     evidence(output)
@@ -329,20 +357,13 @@ def reconsider(checkout, folder, request, report, session):
     data = json.loads(draft.read_text())
     checker['check_survey'](data, request, checkout)
     draft = draft.rename(folder / 'draft.json')
-    frozen = evidence(draft)
     save(report, data)
     prompt = folder / 'reconsider.prompt'
     prompt.write_text(investigation_prompt(request, report.name))
-    trace = folder / 'reconsider.jsonl'
-    process = invoke(request, checkout, prompt, trace, session)
-    require(process.returncode == 0, f'design recheck exited {process.returncode}')
-    require(trace_session(trace, True) == session, 'wrong design recheck session')
-    require(frozen == evidence(draft), 'design draft changed')
-    evidence(report)
-    checker['check_continuity'](data, json.loads(report.read_text()))
+    return task(request, 'design', checkout, prompt, report, session)
 
 
-def run_role(directory, launch, request, role, brief):
+def run_role(directory, launch, request, role, job=None, session=None):
     checkout = directory / f"{phase(request)}-{role}"
     folder = directory / launch.stem / role
     trace = folder / 'trace.jsonl'
@@ -350,7 +371,9 @@ def run_role(directory, launch, request, role, brief):
     report = checkout / f'.{launch.stem}-{role}.json'
     try:
         first = request.get('first_readings', {}).get(role)
-        if first:
+        if job is None and not first:
+            return task(request, role, checkout, folder/'prompt', report, request['resume'].get(role))
+        if job is None:
             prior = directory / first / role
             shutil.copyfile(prior / 'trace.jsonl', trace)
             if role == 'design':
@@ -358,33 +381,39 @@ def run_role(directory, launch, request, role, brief):
             else:
                 shutil.copyfile(prior / 'blind.json', report)
         else:
-            process = invoke(request, checkout, folder / 'prompt', trace, request['resume'].get(role))
+            receipt = {'prompt':trace, 'investigate.prompt':folder/'investigate.jsonl',
+                       'reconsider.prompt':folder/'reconsider.jsonl'}[Path(job['prompt']).name]
+            handoff(receipt, job, session)
         session = trace_session(trace, False)
         require(valid_session(request, role, session), 'unexpected conversation')
         turn['session'] = session
-        if not first:
-            provider = 'agy' if request['reader'] == 'neon' else request['reader']
-            require(process.returncode == 0, f'{provider} exited {process.returncode}')
         trace_session(trace, True)
-        evidence(report)
-        if role == 'design' and request['format'] in TWO_STAGE_DESIGN:
-            reconsider(checkout, folder, request, report, session)
-        draft = report.rename(folder / 'incomplete.json')
-        data = json.loads(draft.read_text())
-        if role == 'naming':
-            require(not any(checkout.iterdir()), 'unexpected files in naming directory')
-            if not first:
-                checker['attach_locations'](data, request)
+        draft = folder/'incomplete.json'
+        if (folder/'investigate.jsonl').exists():
+            data = json.loads((folder/'blind.json').read_text())
+            collect_names(checkout, folder, request, data)
         else:
-            clean(checkout, request['head'], reviewer=True)
-        ids = checker['check'](data, request, role, checkout)
+            evidence(report)
+            if role == 'design' and not (folder/'reconsider.jsonl').exists():
+                return reconsider(checkout, folder, request, report, session)
+            report.rename(draft)
+            data = json.loads(draft.read_text())
+            if role == 'naming':
+                require(not any(checkout.iterdir()), 'unexpected files in naming directory')
+                if not first:
+                    checker['attach_locations'](data, request)
+            else:
+                clean(checkout, request['head'], reviewer=True)
+                checker['check_continuity'](json.loads((folder/'draft.json').read_text()), data)
+            checker['check'](data, request, role, checkout)
+            if role == 'naming':
+                save(folder/'blind.json', data)
+                next_job = investigate_names(checkout, folder, request, data, session, request['scope'])
+                if next_job:
+                    return next_job
         if role == 'design':
             ids = sorted(row['id'] for row in checker['published_rows'](data, request['prior'][role]))
         if role == 'naming':
-            save(folder / 'blind.json', data)
-            frozen = evidence(folder / 'blind.json')
-            investigate_names(checkout, folder, request, data, session, brief)
-            require(frozen == evidence(folder / 'blind.json'), 'blind verdict changed')
             ids = sorted(item['id'] for item in data['findings'])
             draft.write_text(json.dumps(data, indent=2))
         (folder / 'concerns.md').write_text(checker['render_findings'](data, Path(request['root'])))
@@ -405,7 +434,7 @@ def run_role(directory, launch, request, role, brief):
     return turn
 
 
-def recover(directory):
+def recover(directory, sessions=None):
     """Seal a killed launch without relabeling an unfinished stream as a review."""
     directory = directory.resolve()
     launches = sorted(directory.glob('launch-*.json'))
@@ -414,6 +443,22 @@ def recover(directory):
     request = json.loads(launch.read_text())
     reply = launch.with_name(launch.name.replace('launch-', 'reply-'))
     require(request['mode'] != 'challenge' and not reply.exists(), 'no pending review')
+    supplied = sessions or {}
+    require(supplied.keys() <= set(request['roles']), 'unexpected recovery role')
+    accepted = launch.with_suffix('')/'sessions.json'
+    known = json.loads(accepted.read_text()) if accepted.exists() else {}
+    for role in request['roles']:
+        trace = directory/launch.stem/role/'trace.jsonl'
+        if trace.exists():
+            try:
+                known[role] = trace_session(trace, False)
+            except (OSError, ValueError, AttributeError):
+                pass
+    for role, session in supplied.items():
+        require(session.strip() and session == known.get(role, session) and valid_session(request, role, session),
+                'unexpected recovery conversation')
+        known[role] = session
+    require(len(set(known.values())) == len(known), 'shared conversation')
     turns = {}
     for role in request['roles']:
         folder = directory / launch.stem / role
@@ -428,25 +473,15 @@ def recover(directory):
         investigation = checkout / 'investigation.json'
         if role == 'naming' and investigation.is_file() and not investigation.is_symlink():
             investigation.rename(folder / 'investigation.json')
-        trace = folder / 'trace.jsonl'
         turn = {'error': 'interrupted', 'files': {p.name: evidence(p) for p in folder.iterdir() if p.is_file()}}
-        try:
-            session = trace_session(trace, False)
-        except (OSError, ValueError, AttributeError):
-            session = None
-        # A killed launcher may never have normalized the provider stream.
-        # Preserve the native session even when its last event is truncated.
-        native = folder / 'trace.native.jsonl'
-        if not session and native.exists() and 'reader' in request:
-            try:
-                session = providers['_normalize'](request['reader'], native, io.StringIO(),
-                                                  request['resume'].get(role), 1, init_only=True)
-            except (OSError, ValueError):
-                session = None
+        session = known.get(role)
         if session and valid_session(request, role, session):
             turn['session'] = session
+        elif role not in request['resume']:
+            print(f'No {role} ID recorded. Start a new child only if none was launched.', file=sys.stderr)
         turns[role] = turn
     finish(launch, turns)
+    (directory/'pending.json').unlink(missing_ok=True)
 
 
 def finish(launch, turns):
@@ -494,6 +529,7 @@ def reviewer_input(request, r, filename, brief):
                 for row in request['inventory']['symbols']]
         template = dict(role=r, audit=rows, findings=[])
         prompt = (f'Read and fill only {filename} in the current directory. No other files or searches. '
+                  'Use only file read and edit tools on that path. Do not run shell commands, list directories or inspect Git. '
                   f'Keep every prior ID: {request["prior"][r]}. Return after writing valid JSON.\n'
                   + (references / 'naming.md').read_text())
         if request.get('pending_reads'):
@@ -547,6 +583,8 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
     root = root.resolve()
     previous_request = next((r for r in reversed(history) if r['mode'] != 'challenge'), None)
     if previous_request:
+        require(previous_request.get('transport') == 'subagent',
+                'finish existing reviews with their original launcher; incompatible history')
         require(previous_request.get('original') == original and previous_request['root'] == str(root),
                 'keep the original request and checkout; use the original launcher for legacy histories')
         require(reader is None or reader == previous_request.get('reader'), 'keep the same reader')
@@ -557,12 +595,13 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
             agreement = previous_request.get('agreement')
         if agreement:
             request['agreement'] = agreement
-    require(reader in ('opus', 'astra', 'neon'), 'select the authorized --reader on the first launch')
+    require(isinstance(reader, str) and reader.strip(), 'select the authorized --reader on the first launch')
     request['reader'] = reader
+    request['scope'] = brief
+    request['transport'] = 'subagent'
     if original is not None:
         require(original.strip(), 'empty original request')
         request['original'] = original
-        request['scope'] = brief
     require(directory != root and root not in directory.parents, 'store history outside source')
     require(brief.strip() and all(item.get('base', base) == base for item in history), 'missing brief or changed base')
     eligible(root, base, head)
@@ -584,7 +623,6 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
                 errors[role] = turns[role]['error']
             if turns[role].get('session') and marker in turns[role]['files']:
                 first[role] = f'launch-{index:04d}'
-    providers['check_model'](reader)
     resume = {r: sessions[phase(request), r] for r in ROLES if (phase(request), r) in sessions}
     require(set(responses or {}) <= set(resume), 'send replies only to their original reviewer')
     request.update(resume=resume, used=list(sessions.values()),
@@ -621,12 +659,27 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
         (folder / 'prompt').write_text(prompt)
     clean(root, head)
     save(launch, request)
-    with ThreadPoolExecutor(max_workers=len(roles)) as pool:
-        turns = dict(zip(roles, pool.map(lambda r: run_role(directory, launch, request, r, brief), roles)))
+    return progress(directory, launch, request, {}, {})
+
+
+def progress(directory, launch, request, jobs, sessions):
+    turns, pending = {}, []
+    for role in request['roles']:
+        saved = directory/launch.stem/role/'turn.json'
+        if saved.exists():
+            turns[role] = json.loads(saved.read_text())
+            continue
+        result = run_role(directory, launch, request, role, jobs.get(role), sessions.get(role))
+        if 'role' in result:
+            pending.append(result)
+        else:
+            turns[role] = result
+    if pending:
+        return dispatch(directory, launch, pending)
     reply = finish(launch, turns)
     errors = {r: t['error'] for r, t in turns.items() if 'error' in t}
     require(not errors, f'{errors}; see {reply}')
-    clean(root, head)
+    clean(request['root'], request['head'])
     result = evidence(reply)
     if 'original' in request:
         latest = records(directory)[0][-1]
@@ -635,6 +688,44 @@ def launch_review(directory, mode, reason, *, root=None, base=None, head=None, b
         if any(v != 'edge' for v in latest['priorities'].values()):
             print('Before editing: --discuss a V2 proposal, then --approve the agreed file.', file=sys.stderr)
     return result
+
+
+def advance(directory, sessions):
+    directory = directory.resolve()
+    path = directory/'pending.json'
+    pending = json.loads(path.read_text())
+    for item in pending['inputs']:
+        require(item == evidence(Path(item['path'])), 'changed handoff input')
+    launch = Path(pending['inputs'][0]['path'])
+    require(launch.parent == directory and launch == max(directory.glob('launch-*.json')),
+            'wrong review history or stale handoff')
+    request = json.loads(launch.read_text())
+    clean(request['root'], request['head'])
+    jobs = {job['role']: job for job in pending['tasks']}
+    require(jobs and len(jobs) == len(pending['tasks']), 'missing or duplicate pending roles')
+    require(sessions.keys() == jobs.keys(), 'supply exactly the pending role sessions')
+    require(len(set(sessions.values())) == len(sessions), 'shared conversation')
+    for role, job in jobs.items():
+        require(role in ROLES and job['model'] == request['reader'], 'changed role or model')
+        prompt = Path(job['prompt'])
+        require(evidence(prompt) in pending['inputs'] and
+                Path(job['checkout']) == directory/f'{phase(request)}-{role}', 'wrong subagent prompt or checkout')
+        session = sessions[role]
+        require(isinstance(session, str) and session.strip() and
+                (session == job['session'] if job['session'] else valid_session(request, role, session)),
+                f'unexpected conversation for {role}')
+    if any(job['session'] is None for job in jobs.values()):
+        accepted = launch.with_suffix('')/'sessions.json'
+        if accepted.exists():
+            require(json.loads(accepted.read_text()) == sessions, 'changed initial conversations')
+        else:
+            temporary = accepted.with_suffix('.'+uuid4().hex)
+            save(temporary, sessions)
+            temporary.rename(accepted)
+    path.unlink()
+    if 'design' in jobs and Path(jobs['design']['output']).name == 'response.json':
+        return collect_discussion(directory, jobs['design'], sessions['design'])
+    return progress(directory, launch, request, jobs, sessions)
 
 
 def discussion_folders(directory, launch):
@@ -652,7 +743,7 @@ def discussion_folders(directory, launch):
 
 
 def discussion_state(directory, launch, request):
-    """Verify completed turns against their native answers before trusting either approval."""
+    """Verify submitted answers before trusting either approval."""
     latest = None
     for folder in discussion_folders(directory, launch):
         require((folder / 'exchange.json').is_file(), 'finish the interrupted plan discussion before editing')
@@ -668,6 +759,8 @@ def discussion_state(directory, launch, request):
 
 def exchange(folder, launch, request):
     files = ['prompt', 'proposal.md', 'trace.jsonl', 'answer.json']
+    if request.get('transport') == 'subagent':
+        files.append('response.json')
     if (folder / 'experiment.json').exists():
         files.append('experiment.json')
     return dict(launch=evidence(folder.parent / f'launch-{launch:04d}.json'),
@@ -768,6 +861,7 @@ def discuss(directory, argument, experiment=None):
     require(history and history[-1].get('format') == FORMAT and history[-1]['complete'],
             'finish the review pair before discussing the design')
     request = history[-1]
+    require(request.get('transport') == 'subagent', 'use the original launcher for legacy conversations')
     session = sessions['review', 'design']
     require('original' in request or any(status not in ('resolved', 'withdrawn')
                 for status, _, _ in findings['review', 'design'].values()), 'no open design question')
@@ -801,7 +895,7 @@ def discuss(directory, argument, experiment=None):
                     for k in ('prediction', 'command', 'observed', 'limits')),
                     'experiment needs reviewed head, prediction, command, observed and limits')
             extra += '\nAuthor experiment (reported evidence):\n' + json.dumps(experiment)
-    providers['check_model'](request['reader'])
+    require(not (directory/'pending.json').exists(), 'finish the pending handoff with --advance')
     prepare(root, checkout, head)
     retry = ''
     if folder.exists():
@@ -821,16 +915,29 @@ def discuss(directory, argument, experiment=None):
     (folder / 'proposal.md').write_text(argument)
     prompt = folder / 'prompt'
     prompt.write_text((SKILL / 'references/discussion.md').read_text() +
-                      f'\nBase: {request["base"]}. Reviewed commit: {head}.' + extra + '\nAuthor:\n' + argument + retry)
-    trace = folder / 'trace.jsonl'
-    process = invoke(request, checkout, prompt, trace, session)
-    require(process.returncode == 0, f'discussion exited {process.returncode}')
-    actual, result = read_trace(trace, True)
-    require(actual == session, 'wrong discussion session')
+                      f'\nBase: {request["base"]}. Reviewed commit: {head}.'
+                      f'\nWrite the JSON reply only to {folder/"response.json"}. Leave the checkout untouched.'
+                      + extra + '\nAuthor:\n' + argument + retry)
+    output = folder/'response.json'
+    return dispatch(directory, directory/f'launch-{len(history):04d}.json',
+                    [task(request, 'design', checkout, prompt, output, session)])
+
+
+def collect_discussion(directory, job, session):
+    history, sessions, _ = records(directory)
+    request = history[-1]
+    require(session == sessions['review','design'], 'wrong discussion session')
+    checkout, head, root = directory/'review-design', request['head'], request['root']
+    output = Path(job['output'])
+    folder = output.parent
+    argument = (folder/'proposal.md').read_text()
+    evidence(output)
+    response = output.read_text()
+    handoff(folder/'trace.jsonl', job, session, response)
     clean(checkout, head, reviewer=True)
     clean(root, head)
     try:
-        answer = parse_answer(result.get('response'), checkout, request)
+        answer = parse_answer(response, checkout, request)
         if answer['status'] == 'agreed' and 'original' in request:
             validate_plan(argument, request)
     except ValueError as error:
@@ -870,7 +977,7 @@ def discussion_answer(text):
 
 
 def options(parser):
-    parser.add_argument('--reader', choices=('opus', 'astra', 'neon'))
+    parser.add_argument('--reader', help='authorized subagent model including effort, as selected by the host')
     parser.add_argument('--brief', type=Path, required=True)
     parser.add_argument('--design-reply', type=Path)
     parser.add_argument('--limit', type=int)
@@ -893,11 +1000,14 @@ def run(args, directory, mode, base, head, binding=None, requirements=None, revi
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    if any(arg.split('=')[0] in ('--discuss', '--approve', '--outcome') for arg in sys.argv[1:]):
+    if any(arg.split('=')[0] in ('--discuss', '--approve', '--outcome', '--advance') for arg in sys.argv[1:]):
         actions = parser.add_mutually_exclusive_group(required=True)
         actions.add_argument('--discuss', type=Path)
         actions.add_argument('--approve', type=Path)
         actions.add_argument('--outcome', action='store_true')
+        actions.add_argument('--advance', action='store_true')
+        for role in ROLES:
+            parser.add_argument(f'--{role}-session')
         parser.add_argument('--experiment', type=Path)
         parser.add_argument('--history', type=Path, required=True)
         args = parser.parse_args()
@@ -910,8 +1020,14 @@ if __name__ == '__main__':
             if args.approve:
                 print(json.dumps(approve(directory, args.approve)))
                 sys.exit(0)
-            answer = discuss(directory, args.discuss.read_text(),
-                             json.loads(args.experiment.read_text()) if args.experiment else None)
+            if args.advance:
+                answer = advance(directory, {r: s for r in ROLES if (s := getattr(args, r+'_session'))})
+            else:
+                answer = discuss(directory, args.discuss.read_text(),
+                                 json.loads(args.experiment.read_text()) if args.experiment else None)
+            if 'reply' not in answer:
+                print(json.dumps(answer))
+                sys.exit(0)
             print(answer['reply'])
             if 'needs' in answer:
                 print('Experiment requested:', answer['needs'])
@@ -921,8 +1037,11 @@ if __name__ == '__main__':
         sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1].split('=')[0] == '--recover':
         parser.add_argument('--recover', type=Path, required=True)
+        for role in ROLES:
+            parser.add_argument(f'--{role}-session')
+        args = parser.parse_args()
         try:
-            recover(parser.parse_args().recover)
+            recover(args.recover, {r: s for r in ROLES if (s := getattr(args, r+'_session'))})
         except (OSError, ValueError, KeyError, TypeError) as error:
             sys.exit(f'BLOCKED: {error}')
         sys.exit(0)

@@ -1,6 +1,6 @@
 # Keep a review conversation going
 
-Only the lead spends reviews. Confirm permission, the selected reader CLI,
+Only the lead spends reviews. Confirm permission, access to the selected model,
 the user's limits and room for the final pair. Use one history directory outside
 the source tree from planning through delivery. Never reset it to get another turn.
 
@@ -24,7 +24,7 @@ when asked to check conformance. The runner pins the original base and candidate
 From iterative-implementation, after author verification and local commits:
 
 ```sh
-python3 scripts/check_implementation_plan.py review /evidence/plan.json --root /source --slice A --brief /evidence/brief.md --reader opus --reason 'Check the whole feature' --final
+python3 scripts/check_implementation_plan.py review /evidence/plan.json --root /source --slice A --brief /evidence/brief.md --reader "$MODEL" --reason 'Check the whole feature' --final
 ```
 
 The command repeats readiness and checks the range. The software design reader
@@ -38,13 +38,44 @@ removes the clone for the first pass, but the session remembers earlier turns.
 Inspect unsupported files yourself. Use a clean author checkout from the start;
 isolate unrelated files rather than deleting them. Keep evidence outside the
 checkout. Both roles need `uv` for
-[the pinned parsers](../../design-review/inventory.py). Select the authorized
-`--reader` on the first launch: `opus` (Claude Opus 5.6 Medium), `astra`
-(GPT-6.3 Astra Medium) or `neon` (Neon High). No automatic fallback.
+[the pinned parsers](../../design-review/inventory.py). Set `MODEL` to the
+authorized model and effort in the host's own format. Pass it as `--reader`.
 Retries and rechecks inherit that choice. Each role has a stable working directory.
 The launcher passes recorded disagreements to their original readers. Naming
 sees the explanation only after its independent first reading, during source
 investigation. Use `--design-reply FILE` for additional design evidence.
+
+### Hand off each pending task
+
+Both launch commands and `--discuss` return `pending` tasks. For each task,
+use your host's **subagent tool** with its `model`. When `session` is null,
+start an independent child for that role. Otherwise resume the exact child ID.
+Launch both roles in parallel when both are pending. If the model, permission
+or conversation is unavailable, stop and report it. Never substitute another
+agent or start a separate model client.
+
+Give each child only its own instructions: “Work in CHECKOUT. Read the
+instructions at PROMPT and follow them. Resolve relative paths in CHECKOUT.
+Write only OUTPUT. Do not delegate.” Substitute the absolute paths from that
+task. On every naming pass with a file named `prompt`, including rechecks,
+**start the handoff** with “Use only file read and edit tools on PROMPT
+and OUTPUT. No shell, Git, directory listings or other files.” Substitute
+both paths. The host controls access;
+check its tool log before claiming that the reading was blind.
+Do not forward the user request, author context or another child's findings.
+
+Record each ID as soon as the host returns it. A new task still says `null`
+until you submit the ID. After the children finish, from design-review:
+
+```sh
+python3 review.py --history /evidence/reviews --advance --naming-session "$N" --design-session "$D"
+```
+
+Supply only the roles in `pending`. Repeat the handoff for each new batch.
+Stop when you receive the reply descriptor or discussion result. Preserve
+the descriptor in the ledger. The handoff records attest to the IDs the
+author supplied. Verify the actual model, session and tool use from the host
+when auditing a run. A saved `pending.json` lets you resume after interruption.
 
 ## Count completed pairs
 
@@ -54,14 +85,18 @@ challenge is separate: reserve one if authorized using
 There is no separate call budget. Individual investigations are part of a round.
 
 If either reader fails, the pair is unfinished. Don't edit the candidate or
-act on the other reader's report yet. Resolve any provider failure first.
+act on the other reader's report yet. Resolve any host or child failure first.
+If `pending.json` exists, resume the children you launched and use `--advance`.
+If a child cannot finish or the launcher crashed without a pending batch or
+reply, confirm the children stopped. Run `python3 ../design-review/review.py
+--recover /evidence/reviews` with `--naming-session` and `--design-session`
+for every launched role in this attempt, even if only one started. If an ID
+is lost, retrieve it from the host before proceeding.
 Repeat the identical command
 on the same candidate, ledger, brief and replies. The launcher keeps completed
 work and resumes only unfinished readers. If investigation failed, the reader
 continues from the frozen first reading. Read the reports from all attempts
-in that round. If the launcher died before saving its reply, confirm both workers
-stopped and run `python3 ../design-review/review.py --recover /evidence/reviews`
-first. Never reset history to get more rounds. Finish older histories using their
+in that round. Never reset history to get more rounds. Finish older histories using their
 original launcher; they cannot certify this format.
 
 ## Talk through a consequential decision before editing
@@ -118,7 +153,10 @@ Limitations: deliberately omitted cases, impact, likelihood and cost, or none
 
 `change` is the default. It requires a fresh review of changed code before
 delivery. Use `Action: retain` only if both sides agree this revision needs
-no edits. Outstanding essential findings still block delivery. Each section
+no edits. Outstanding essential findings still block delivery. If new evidence
+refutes one, include it in V2. After both approvals, request a full pair on
+that exact commit so the reviewers can withdraw the objection or explain what
+still fails. This spends a round. Never edit just to trigger a review. Each section
 may span multiple lines. Send ordinary questions without a `# V2` heading.
 
 When the reviewer asks for an experiment (`blocked` with `needs`), agree on
@@ -147,7 +185,9 @@ python3 review.py --history /evidence/reviews --approve /evidence/proposal-v2.md
 
 There is no exchange limit. The history retains `discussion-NNNN/answer.json`,
 then sibling folders ending in `-2`, `-3` and so on. Retry interrupted exchanges
-on the unchanged checkout. Return to discussion in any later round that exposes
+on the unchanged checkout. For a missing discussion response, use `--advance`
+with the design ID to record the failed attempt, then repeat `--discuss`.
+`--recover` applies only to unfinished pairs. Return to discussion in any later round that exposes
 a consequential new choice. Record the agreed plan and why it works in the
 fresh proposal for `replan` when required. Discussion never closes
 findings, involves the naming reader or spends another implementation round.

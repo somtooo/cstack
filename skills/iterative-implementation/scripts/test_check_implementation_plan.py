@@ -14,6 +14,7 @@ from unittest.mock import patch
 SPEC = importlib.util.spec_from_file_location("implementation_plan", Path(__file__).with_name("check_implementation_plan.py"))
 gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
+host = runpy.run_path(str(Path(gate.__file__).resolve().parents[2]/'design-review/test_review.py'))
 
 
 class PlanGateTests(unittest.TestCase):
@@ -80,18 +81,19 @@ class PlanGateTests(unittest.TestCase):
                        cwd=self.root, check=True, env={**os.environ,'GIT_EDITOR':'true'})
         self.capture()
 
+    def review(self, mode, selected):
+        history = Path(self.manifest['review_history'])
+        return host['drive'](gate.runner, history, gate.runner['launch_review'](history, mode, 'Review',
+            root=self.root, base=self.manifest['feature_base'], head=self.manifest['snapshot']['head'],
+            brief='Complete the operation', reader='test-model',
+            binding=gate.binding(self.manifest, self.proof.parent, selected)))
+
     def record_review(self, mode='focused', message='done'):
         self.commit_feature(message)
-        fixture = Path(gate.__file__).resolve().parents[2]/'design-review/test_review.py'
-        with patch.dict(os.environ, runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)):
-            result = gate.runner['launch_review'](Path(self.manifest['review_history']), mode, 'Review',
-                root=self.root, base=self.manifest['feature_base'], head=self.manifest['snapshot']['head'],
-                brief='Complete the operation', reader='neon', binding=gate.binding(self.manifest, self.proof.parent, 'A'))
+        result = self.review(mode, 'A')
         self.manifest['review'] = dict(reply=result, triage=gate.descriptor(self.proof), disposition='no-blocking-findings')
 
     def test_focused_design_checkpoint_retains_prior_naming_resolution(self):
-        fixture = Path(gate.__file__).resolve().parents[2]/'design-review/test_review.py'
-        env = runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)
         notes = self.proof.parent / 'triage.md'
         notes.write_text('N1: verified The call now identifies the owner.')
         for index, (role, selected, flags) in enumerate([
@@ -103,11 +105,8 @@ class PlanGateTests(unittest.TestCase):
             subprocess.run(['git','-c','core.hooksPath=/dev/null','commit','-qam','Slice'],
                            cwd=self.root, check=True, env={**os.environ, 'GIT_EDITOR':'true'})
             self.capture()
-            with patch.dict(os.environ, {**env, **flags}):
-                reply = gate.runner['launch_review'](Path(self.manifest['review_history']), 'focused', 'Review',
-                    root=self.root, base=self.manifest['feature_base'], head=self.manifest['snapshot']['head'],
-                    brief='Complete the operation', reader='neon',
-                    binding=gate.binding(self.manifest, self.proof.parent, selected))
+            with patch.dict(os.environ, flags):
+                reply = self.review('focused', selected)
             self.manifest['review'] = dict(reply=reply, triage=gate.descriptor(notes), disposition='no-blocking-findings')
             if index == 0:
                 with self.rejected('not resolved'):
@@ -214,8 +213,10 @@ class PlanGateTests(unittest.TestCase):
             gate.check(self.manifest, self.manifest_path, self.root, 'accepted', 'A', True)
 
     def test_old_pair_does_not_certify_interface_review(self):
-        with patch.dict(gate.runner['launch_review'].__globals__, FORMAT='investigation'):
-            self.record_review('full')
+        self.record_review('full')
+        history = Path(self.manifest['review_history'])
+        host['age_pair'](history, 'investigation')
+        self.manifest['review']['reply'] = gate.descriptor(history/'reply-0001.json')
         with self.rejected('predates required design assessment'):
             gate.check(self.manifest, self.manifest_path, self.root, 'accepted', 'A', True)
 
@@ -458,33 +459,38 @@ class PlanGateTests(unittest.TestCase):
         return decision_script, receipt, decision
 
     def test_cli_replans_after_partial_pair_and_again_after_replacement(self):
+        self.check_replanning('decision')
+
+    def test_retained_essential_requires_another_pair_on_the_same_commit(self):
+        self.check_replanning('essential')
+
+    def check_replanning(self, priority):
         self.prepare_decision('README.md')
         self.commit_feature()
-        fixture = Path(gate.__file__).resolve().parents[2]/'design-review/test_review.py'
-        env = {**os.environ, **runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)}
         history = Path(self.manifest['review_history'])
 
         def run(command, *args, error=None, **flags):
             self.manifest_path.write_text(json.dumps(self.manifest))
-            result = subprocess.run([sys.executable, '-B', gate.__file__, command, str(self.manifest_path),
-                                     '--root', str(self.root), *args], env={**env, **flags},
-                                    capture_output=True, text=True)
+            with patch.dict(os.environ, flags):
+                result = host['drive_cli'](history, subprocess.run(
+                    [sys.executable, '-B', gate.__file__, command, str(self.manifest_path),
+                     '--root', str(self.root), *args], capture_output=True, text=True))
             self.assertEqual(result.returncode == 0, error is None, result.stderr)
             if error:
                 self.assertIn(error, result.stderr)
             return result.stdout
 
-        review = ['--slice', 'A', '--brief', str(self.design), '--reason', 'Verify', '--final','--reader','neon']
+        review = ['--slice', 'A', '--brief', str(self.design), '--reason', 'Verify', '--final','--reader','test-model']
         def approve(decision):
             proposal = Path(decision['proposal']['path'])
             action = 'retain' if decision['choice']=='retain' else 'change'
             proposal.write_text(proposal.read_text() + f'# V2\nAction: {action}\nRequest: Complete owner\nDecision: D1 emit once\n'
                                 'Alternatives: duplicated calls\nVerification: check delivery\nLimitations: none\n')
             decision['proposal'] = gate.descriptor(proposal)
-            with patch.dict(os.environ, {**env, 'PLAN_STATUS':'agreed'}):
-                gate.runner['discuss'](history, proposal.read_text())
+            with patch.dict(os.environ, PLAN_STATUS='agreed'):
+                host['drive'](gate.runner, history, gate.runner['discuss'](history, proposal.read_text()))
             gate.runner['approve'](history, proposal)
-        run('review', *review, ISSUE='design', ARCH='1', FAIL='naming', error='agy exited')
+        run('review', *review, ISSUE='design', ARCH='1', FAIL='naming', error='missing or unsafe evidence')
         run('replan', error='finish the review pair')
         self.manifest['review'] = dict(reply=json.loads(run('review', *review)))
         first = self.proposal('replace', 2)
@@ -504,6 +510,7 @@ class PlanGateTests(unittest.TestCase):
         run('check', '--slice', 'A', error='touching the cited code')
         self.commit_feature('complete')
         self.manifest['review']['reply'] = json.loads(run('review', *review, ISSUE='design', ARCH='1',
+                                                          PRIORITY=priority,
                                                           OBSERVATION='The second caller also repeats the rule.'))
         self.assertIn('Notification duplicates', (history/'launch-0003/design/prompt').read_text())
         run('check', '--slice', 'A', error='review.D1@0003')
@@ -513,6 +520,13 @@ class PlanGateTests(unittest.TestCase):
         notes = self.proof.parent / 'triage.md'
         notes.write_text('D1: rejected The two calls have different owners.')
         self.manifest['review'].update(triage=gate.descriptor(notes), disposition='no-blocking-findings')
+        if priority == 'essential':
+            run('check', '--slice', 'A', '--final', '--stage', 'accepted', error='outstanding essential')
+            self.manifest['review']['reply'] = json.loads(run('review', *review, ISSUE='design', MISTAKE='1'))
+            notes.write_text('D1: withdrawn The caller delegates the entire check.')
+            self.manifest['review']['triage'] = gate.descriptor(notes)
+            launches = gate.runner['records'](history)[0]
+            self.assertEqual(launches[-1]['head'], launches[-2]['head'])
         run('check', '--slice', 'A', '--final', '--stage', 'accepted')
         with patch.dict(first, learned='Retroactively changed comparison.'):
             run('check', '--slice', 'A', error='previously reviewed comparisons')
@@ -523,18 +537,26 @@ class PlanGateTests(unittest.TestCase):
         self.prepare_decision()
         self.commit_feature()
         self.manifest_path.write_text(json.dumps(self.manifest))
-        fixture = Path(gate.__file__).resolve().parents[2]/'design-review/test_review.py'
-        env = {**os.environ, **runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)}
         cli = [sys.executable, '-B', gate.__file__]
         common = [str(self.manifest_path), '--root', str(self.root), '--slice', 'A', '--final']
-        launch = cli + ['review', *common, '--brief', str(self.design), '--reason', 'Verify','--reader','neon']
-        failed = subprocess.run(launch, env={**env, 'FAIL':'design'}, capture_output=True, text=True)
+        launch = cli + ['review', *common, '--brief', str(self.design), '--reason', 'Verify','--reader','test-model']
+        history = Path(self.manifest['review_history'])
+
+        def review(**flags):
+            with patch.dict(os.environ, flags):
+                return host['drive_cli'](history, subprocess.run(launch, capture_output=True, text=True))
+
+        failed = review(FAIL='design')
         self.assertNotEqual(failed.returncode, 0)
-        self.assertIn('agy exited', failed.stderr)
-        folder = Path(self.manifest['review_history'])/'launch-0001'
+        self.assertIn('missing or unsafe evidence', failed.stderr)
+        folder = history/'launch-0001'
         self.assertIn('Original requirements:\n' + self.design.read_text(), (folder/'design/prompt').read_text())
         self.assertNotIn('Original requirements:', (folder/'naming/prompt').read_text())
-        reply = subprocess.run(launch, env={**env, 'ISSUE':'design'}, capture_output=True, text=True)
+        # Only the failed role is handed back to the host.
+        retry = subprocess.run(launch, capture_output=True, text=True)
+        self.assertEqual({task['role'] for task in json.loads(retry.stdout)['pending']}, {'design'}, retry.stderr)
+        with patch.dict(os.environ, ISSUE='design'):
+            reply = host['drive_cli'](history, retry)
         self.assertEqual(reply.returncode, 0, reply.stderr)
         triage = self.proof.parent / 'triage.md'
         for verdict, allowed in [('verified', False), ('withdrawn', False), ('mechanical', False), ('rejected', False), ('rejected', True)]:

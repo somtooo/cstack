@@ -133,6 +133,13 @@ report, repeat the same interaction. Use [test behavior, not implementation](../
 to decide which checks belong in the permanent suite. A useful investigation need
 not leave a new test for every example.
 
+When a fix separates or joins things, check both directions. What does a
+person consider one item? Can storage, rendering or transport split that item
+into several pieces? Hold the content fixed and vary where those cuts occur.
+For text, distinguish meaningful whitespace, empty lines and explicit breaks
+from wrapping applied only for display. Check the actual representation before
+assuming which boundaries carry meaning.
+
 Inspect actual failures: a test that failed during setup never exercised the bug.
 Share runs that genuinely cover several promises. For substantive changes, run
 the decision check. Commit verified repairs locally unless instructed otherwise
@@ -143,9 +150,12 @@ and capture final evidence on that commit. Keep unrelated work out.
 For substantive repairs, request a [repair and preservation review](references/repair-review-prompt.md)
 on the exact revision. Return to the reviewer who raised the finding. Show the
 changes, disagreements and evidence by finding ID. Ask them to inspect the repair
-and what must still work. You run the checks; design reviewers read source only. If another review is already planned, include these
-obligations up front so the same run can cover both. Only the lead agent spends
-reviews. If working alone, that responsibility is yours.
+and what must still work. You run the checks; design reviewers read source only.
+One review can cover both obligations when the owner authorized both purposes
+and the reviewer receives them up front. If the owner reserved a review only
+for final feature assessment, keep it in reserve. Ask whether to combine the
+scopes or authorize a separate repair review. Leave the gate blocked until
+permission and independent evidence are in place. Only the lead spends reviews.
 Respect the budget. Missing permission blocks a required review; a waiver isn't a pass.
 Investigate new findings and run the evidence guide's final check before acceptance.
 

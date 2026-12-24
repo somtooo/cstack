@@ -53,7 +53,7 @@ class SkillLayoutTests(unittest.TestCase):
     def test_review_launch_preserves_the_conversations_and_separates_roles(self):
         skills = Path(__file__).resolve().parents[1] / 'skills'
         guide = (skills / 'iterative-implementation/references/slice-review.md').read_text()
-        for option in ('--reader', '--request', '--discuss', '--approve', '--outcome'):
+        for option in ('--reader', '--advance', '--request', '--discuss', '--approve', '--outcome'):
             self.assertIn(option, guide)
         self.assertIn('Retries and rechecks inherit that choice', guide)
         review = (skills / 'design-review/SKILL.md').read_text()

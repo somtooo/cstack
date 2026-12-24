@@ -57,9 +57,10 @@ This conversation needs permission and doesn't count as a review.
 The author decides what to keep, change or replace and records why before editing.
 
 The [review launcher](skills/iterative-implementation/references/slice-review.md)
-uses `--reader opus` (Claude Opus 5.6 Medium), `--reader astra` (Codex
-GPT-6.3 Astra Medium) or `--reader neon` (`agy` Neon High). Choose an authorized
-reader on the first launch. Later calls keep the same two conversations.
+prepares a task for each subagent. Set `--reader` to the authorized model and
+effort as your agent host names them. Use the host's subagent tool to start
+both readers and resume those same conversations on later turns. The script
+checks their work and records the session IDs you supply.
 Supply the original request separately from the author brief. Both participants
 approve the same revised plan before consequential edits, then review the
 changed code. The launcher needs `uv` for the Rust and Python change inventory.
