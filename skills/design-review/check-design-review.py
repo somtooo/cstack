@@ -28,6 +28,14 @@ PRESCRIPTION = re.compile(
     re.I | re.M)
 
 
+def quotes_request(quote, original):
+    """Allow reflow, keeping the words, punctuation and case intact."""
+    if not isinstance(quote, str):
+        return False
+    text = ' '.join(quote.split())
+    return len(text) >= 4 and text in ' '.join(original.split())
+
+
 def observation(text, field='observation'):
     require(meaningful(text), f'{field}: missing observation')
     prose = re.sub(r'`[^`]*`', '`code`', text)
@@ -260,7 +268,7 @@ def check_investigations(report, request, root):
                         f'{key}: classify the consequence and explain its importance')
                 basis = row.get('basis')
                 require(basis in ('preservation', 'safety', 'maintenance', 'clarification') or
-                        isinstance(basis, str) and len(basis.strip()) >= 4 and basis in request['original'],
+                        quotes_request(basis, request['original']),
                         f'{key}: quote the original request or identify a preservation, safety or maintenance duty')
                 require(row['priority'] != 'edge' or basis != 'safety' and
                         key not in report['principles']['architecture'],

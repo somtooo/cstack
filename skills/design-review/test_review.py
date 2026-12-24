@@ -340,6 +340,19 @@ class RunnerTests(unittest.TestCase):
         self.assertIn(plan.read_text(), (self.history/'launch-0002/design/prompt').read_text())
         self.assertEqual(runner['outcome'](self.history)['plan'], plan.read_text())
 
+    def test_request_quote_survives_reflow_in_review_and_plan(self):
+        original = 'Please restore the preference\n  on reopening.'
+        with patch.dict(os.environ, ISSUE='design', BASIS='restore the preference on reopening'):
+            self.launch(original=original)
+        request = runner['records'](self.history)[0][-1]
+        self.assertEqual(request['original'], original)
+        plan = ('# V2\nRequest: restore the preference on reopening\nDecision: D1 keep the flag\n'
+                'Alternatives: default flag\nVerification: reopen\nLimitations: local only')
+        runner['validate_plan'](plan, request)
+        for altered in ('Restore the preference', 'restore preference', 'restore the settings', '  a  '):
+            with self.assertRaisesRegex(ValueError, 'quote the original'):
+                runner['validate_plan'](plan.replace('restore the preference on reopening', altered), request)
+
     def test_safety_cannot_be_classified_as_an_edge(self):
         with patch.dict(os.environ, ISSUE='design', BASIS='safety', PRIORITY='edge'):
             with self.assertRaisesRegex(ValueError, 'safety'):

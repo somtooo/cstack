@@ -849,7 +849,7 @@ def validate_plan(text, request):
         require(sections.get(label), f'V2 needs {label}: followed by its explanation')
         if label == 'Request':
             quote = sections[label].strip('"“”`')
-            require(len(quote) >= 4 and quote in request['original'],
+            require(checker['quotes_request'](quote, request['original']),
                     'quote the original request on the Request: line')
     for key in request['priorities']:
         require(re.search(rf'\b{key}\b', text), f'V2 must account for {key}')
