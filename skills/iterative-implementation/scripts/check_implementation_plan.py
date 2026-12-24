@@ -233,6 +233,7 @@ def reviewed_history(manifest, manifest_dir=None, *, replan_from=None):
         latest = history[-1]['binding']
         require(latest == binding(manifest, replan_from, latest['slice'], before=len(history)),
                 'replan from the reviewed ledger')
+        runner['check_discussion'](directory, len(history), history[-1])
     review = manifest.get('review') or {}
     require(isinstance(review, dict), 'invalid review record')
     decisions = review.get('reconsiderations', {})
@@ -249,6 +250,10 @@ def reviewed_history(manifest, manifest_dir=None, *, replan_from=None):
         check_reconsideration(manifest, key, decision, responsibilities)
         number = int(key.partition('@')[2])
         proposal = artifact(decision.get('proposal')).resolve()
+        if 'original' in history[number-1]:
+            agreed = runner['check_discussion'](directory, number, history[number-1])
+            require(agreed and proposal.read_text() == agreed['plan'],
+                    'replan with the exact proposal approved by both participants')
         sources = history[number-1]['binding']['sources']
         content = decision['proposal']['sha256']
         require(all(proposal != artifact(source).resolve() and content != source['sha256'] for source in sources)
@@ -325,6 +330,9 @@ def check_resolutions(manifest, directory, selected_slice, final):
     path = artifact(review.get('reply'))
     require(path == history / f'reply-{len(launches):04d}.json', 'use latest reply from this feature')
     require(launch['complete'], 'incomplete review')
+    agreement = runner['check_discussion'](history, len(launches), launch)
+    if 'original' in launch:
+        runner['check_delivery'](launch, agreement)
     expected = {key: status for rows in findings.values() for key, status in rows.items()}
     disagreement_replies(review, findings)
     triage = artifact(review.get('triage')).read_text()

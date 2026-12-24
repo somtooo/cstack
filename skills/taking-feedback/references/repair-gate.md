@@ -117,6 +117,15 @@ lines `review: /absolute/report.md` and `reviewed: full-current-HEAD`. Represent
 zero findings explicitly with a non-REAL `NONE` block and a reason. Retain the
 actual report and trace; do not invent a finding to fill the format.
 
+When the paired design reader covers these obligations, set `review.review_history`
+to the absolute history directory. Use the `design_folder`
+from `review.py --history … --outcome` and its original `prompt`, `report.json`
+and `trace.jsonl` as the three artifacts. Record `reviewer` from that output
+as `review.session`. A retry of naming alone leaves the design report in the
+earlier launch. The gate checks the completed full pair and rejects outstanding
+essential defects. Keep an independent assessment separate if the pair did
+not cover the obligations.
+
 ## Capture real command evidence
 
 Here `S` is the absolute skill directory and `W` is an ignored evidence

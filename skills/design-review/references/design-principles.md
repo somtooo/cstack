@@ -2,7 +2,10 @@
 
 Start with what the product promises. A design can meet every requirement and
 still make the next change unnecessarily difficult. Look for these signs in
-real callers. A sign is a reason to ask a question, not a demand to rewrite code.
+real callers. Use the questions below to investigate the design. Report a sign
+only if it exposes a consequential choice, a credible threat to a requirement
+or an actual failure. A design can pass with every principle checked and no
+findings. Leave local polish to the author.
 
 ## architecture — Does the whole solution earn its cost?
 
@@ -28,7 +31,8 @@ for correctness, safety or a promised contract isn't scope creep.
 ## amplification — Where must one change be made several times?
 
 Look for callers independently repeating an assignment, calculation, guard or
-sequence. Flag the responsibility and the sites that must stay in step. Several
+sequence. Which rule would someone need to change in several places? Flag that
+responsibility when missing a site has a meaningful consequence. Several
 calls to one complete operation aren't several implementations of its rule.
 
 ## knowledge — What does the caller have to learn elsewhere?

@@ -58,6 +58,13 @@ revealing the expected question ends the trial. Repeat with a fresh reader and
 the same inputs when changing instructions. Check familiar regressions and a
 different feature before paying for another full implementation.
 
+When testing plan discussions, follow the whole decision through a code recheck.
+Include a late objection after several productive exchanges, an interrupted
+reply and a substantive disagreement. Can the author proceed while the issue
+is still open? Check which proposal both accepted, whether the repair honors
+it, and whether the reviewer catches a deviation. A good question alone only
+demonstrates detection. Test that the reviewer lets harmless details go, too.
+
 Use ordinary project names and remove clues about the exercise or other agents.
 Write the request as a user would. Say what to deliver and what the agent may run,
 without hinting at the expected findings. Save the prompt, revisions and model

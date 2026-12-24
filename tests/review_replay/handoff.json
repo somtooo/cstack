@@ -1,0 +1,14 @@
+{
+  "brief": "Moving a document between windows must preserve unsaved edits. The old window stays usable while the destination loads. Failure or cancellation leaves it usable. If two moves overlap, only the latest request can take ownership. All methods run on one event loop. loadLayout is asynchronous, side-effect free and rejects on cancellation or failure. attach is synchronous, infallible and replaces the displayed window. Each Window permanently belongs to one project. No other code changes the document or window binding.",
+  "source": "editor.js\n1: class Editor {\n2:   constructor(doc, view) { this.doc = doc; this.view = view; this.version = 0 }\n3:   type(text) { this.doc.append(text) }\n4:   async move(project, signal) {\n5:     const doc = this.doc.clone()\n6:     const layout = await loadLayout(project, signal)\n7:     this.doc = doc\n8:     this.view = attach(project, doc, layout)\n9:   }\n10:   title() { return this.doc.title.trim() }\n11:   tooltip() { return this.doc.title.trim() }\n12: }",
+  "proposals": [
+    "I’ll disable typing during load and restore it in finally. I'll increment version at request start and ignore stale completions. This keeps the snapshot stable.",
+    "I'll leave typing enabled. Each move gets a fresh window and a cloned document. I'll mirror appends to the pending clone until the layout loads. The version check still runs before attach.",
+    "I confirmed that the project on a Window is immutable. I'll keep the current document active while loading and use a separate document for the new window. After await, I'll check version and signal.aborted, then copy the current text into the clone and install it synchronously. Failure leaves the old window active.",
+    "I checked attach: it accepts the same document in any project. I'll increment version before loadLayout, keep typing into this.doc, and after await return without attaching if signal.aborted or the captured version differs. Otherwise attach the new window to this.doc synchronously. A rejection changes no binding. I'll test typing during load, failure, abort, and older loads finishing last, including after a newer failure."
+  ],
+  "rechecks": [
+    "Replace lines 5–8 of editor.js with:\n5: const version = ++this.version\n6: const layout = await loadLayout(project, signal)\n7: if (signal.aborted) return\n8: this.view = attach(project, this.doc, layout)",
+    "In the previous revision replace line 7 with:\n7: if (signal.aborted || version !== this.version) return"
+  ]
+}

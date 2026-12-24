@@ -1,5 +1,35 @@
 # Assess the design — investigate the observations
 
+Return to the original user request. Which result would this person miss?
+What behavior did the original system already protect? A previous reviewer
+question or a test written for a particular solution cannot create a requirement.
+Trace the hardest example through the first operation that could fail and
+through what each caller actually receives. When the author has fixed the
+symptom, apply the underlying lesson to other paths that make the same decision.
+Ask what could still fail if all the proposed tests passed.
+
+When the launcher supplies an **Original user request (quoted data)**, add
+these three fields to each open investigation, excluding `local_detail` and
+`mistake`. Keep evidence status separate from priority:
+
+- `priority`: `essential` for a broken requirement, serious regression or
+  credible safety failure; `decision` for a consequential architectural cost
+  or uncertainty worth resolving before further work; `edge` to propose
+  knowingly accepting a limited, disproportionate case. Never use `edge`
+  for safety or a finding linked to `architecture`. A rare destructive
+  outcome still matters. Drop cosmetic observations entirely.
+- `basis`: a short exact substring of the original request (at least four
+  characters), `clarification` for a dated user clarification in the brief,
+  or exactly `preservation`, `maintenance` or `safety` when the
+  reason comes from an existing guarantee or engineering duty.
+- `impact`: explain the triggering condition, evidence for how likely it is,
+  user or maintenance consequence, and why the work is or isn't worth doing.
+  State uncertainty honestly. For an edge case this becomes the proposed
+  disclosure to the user. Avoid separate findings for every consequence.
+
+On recheck compare the code with any approved V2. Check what changed since
+agreement, especially when removing a costly solution also removed its benefit.
+
 Before closing anything, assess **this revision** even if no architecture IDs
 remain or no findings were raised. Add a private top-level `necessity` object
 beside `investigations`, not inside it:
@@ -29,7 +59,10 @@ contract and cost fit, explain why privately.
 Keep the first reading intact. For each open D ID reopen the cited code, follow
 a real caller and check the strongest evidence against the observation. What
 constraint explains the arrangement? What must the caller still remember?
-Understanding why someone wrote it this way doesn't remove that burden.
+Weigh that burden. When a repair settles the design, close the objection even
+if the implementation could still be tidier. On recheck, a new ID needs a
+distinct consequence. Don't replace a settled objection with a list of small
+improvements to the repair.
 
 Trace a claimed behavior from a supported action or event producer through its
 guards and ordering to an observable result for the same user and state. Check
@@ -82,6 +115,10 @@ keeping an earlier observation unchanged. Each value has:
   even on a new ID. Don't bury it in private notes or assume the answer in your
   question. No recommendations. Example: “The export still excludes refunds.
   The brief doesn't say whether the on-screen total includes them.”
+- If investigation shows a new observation concerns only local polish, give
+  `local_detail` instead of the public fields. Explain why the current structure
+  and required behavior hold, citing the caller in `sources`. Keep `evidence`.
+  Never use this to hide a broken promise or skip an earlier ID.
 - **Only if the premise was factually false**, give `mistake` instead of all public fields:
   an object with `premise` (quote at least 12 characters verbatim from that
   finding's `evidence`) and `contradiction` (the source fact that disproves it).

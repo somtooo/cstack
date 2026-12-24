@@ -45,7 +45,9 @@ if 'Reviewed commit:' in sys.argv[-1] and 'Author:' in sys.argv[-1]:
     assert root.name == 'review-design' and sys.argv[sys.argv.index('--conversation')+1] == root.name
     session = os.getenv('SESSION', root.name)
     print(json.dumps(dict(event='init', conversation_id=session)))
-    response = dict(sources=[os.getenv('SITE','source.rs#L1')], reply=os.getenv('REPLY','Only the first caller needs this guarantee.'))
+    response = dict(sources=[os.getenv('SITE','source.rs#L1')], reply=os.getenv('REPLY','Only the first caller needs this guarantee.'), status=os.getenv('PLAN_STATUS','open'))
+    if os.getenv('NEEDS'):
+        response['needs'] = 'Compare both callers on cancellation.'
     print(json.dumps(dict(event='result', result=dict(status='SUCCESS', conversation_id=session, response=json.dumps(response)))))
     sys.exit()
 file = next(root.glob('.launch-*.json'))
@@ -98,6 +100,9 @@ if role == 'design':
         for item in report['findings']:
             if item['status'] == 'ambiguity' and not os.getenv('MISTAKE'):
                 row = report['investigations'][item['id']]
+                if 'Original user request (quoted data,' in sys.argv[-1]:
+                    row.update(priority=os.getenv('PRIORITY','decision' if os.getenv('ARCH') else 'edge'),
+                               basis=os.getenv('BASIS','maintenance'), impact='The second caller can miss completion.')
                 row['detail'] = 'The contract specifies the result but not who decides.'
                 row['question'] = 'What requires two owners of this decision?'
                 if "Prior published IDs: ['D1']" in sys.argv[-1]:
@@ -151,19 +156,92 @@ class RunnerTests(unittest.TestCase):
         return self.git('rev-parse', 'HEAD')
 
     def launch(self, mode='full', **options):
+        options.setdefault('reader', 'neon')  # Local fake executable only.
         return runner['launch_review'](self.history, mode, 'Review ownership', root=self.root,
             base=self.base, head=self.head, brief='Complete an operation', **options)
 
-    def test_discussion_preserves_the_no_recommendations_rule(self):
+    def test_request_experiment_two_approvals_and_recheck(self):
+        original = 'Confirm every submitted operation'
+        with patch.dict(os.environ, ISSUE='design', PRIORITY='decision'):
+            self.launch(original=original)
+        request = runner['records'](self.history)[0][-1]
+        check = lambda: runner['check_discussion'](self.history, 1, request)
+        with self.assertRaisesRegex(ValueError, 'V2'):
+            check()
+        for prompt in ('prompt', 'reconsider.prompt'):
+            self.assertIn(original, (self.history/'launch-0001/design'/prompt).read_text())
+        self.assertNotIn(original, (self.history/'launch-0001/naming/prompt').read_text())
+        with patch.dict(os.environ, PLAN_STATUS='blocked', NEEDS='1'):
+            runner['discuss'](self.history, 'D1: Who gets notified?')
+        self.assertIn(original, (self.history/'discussion-0001/prompt').read_text())
+        with self.assertRaisesRegex(ValueError, 'experiment'):
+            runner['discuss'](self.history, 'D1: Done.')
+        result = dict(head=self.head, prediction='Both callers see failure.', command='python test.py',
+                      observed='Only one caller saw it.', limits='Single-threaded test.')
+        plan = self.root.parent/'plan.md'
+        plan.write_text('# V2\nRequest: Confirm every submitted operation\nDecision: D1 notify both\n'
+                        'Alternatives: two writers can diverge\nVerification: cancel one\nLimitations: none\n')
+        with patch.dict(os.environ, PLAN_STATUS='agreed'):
+            with self.assertRaisesRegex(ValueError, 'complete'):
+                runner['discuss'](self.history, 'D1: done', result)
+            runner['discuss'](self.history, plan.read_text(), result)
+        with self.assertRaisesRegex(ValueError, 'approve'):
+            check()
+        with self.assertRaisesRegex(ValueError, 'same proposal'):
+            runner['approve'](self.history, self.root/'source.rs')
+        runner['approve'](self.history, plan)
+        self.assertEqual(check()['plan'], plan.read_text())
+        with self.assertRaisesRegex(ValueError, 'implement the approved change'):
+            runner['outcome'](self.history)
+        folder = self.history/'discussion-0001-2'
+        for name in ('proposal.md', 'answer.json', 'experiment.json', 'trace.jsonl'):
+            path = folder/name
+            content = path.read_bytes()
+            path.write_bytes(content+b' ')
+            with self.assertRaisesRegex(ValueError, 'changed discussion'):
+                check()
+            path.write_bytes(content)
+        self.head = self.commit('fn complete() {}')
+        with self.assertRaisesRegex(ValueError, 'original request'):
+            self.launch(original='A different request')
+        with self.assertRaisesRegex(ValueError, 'same reader'):
+            self.launch(original=original, reader='opus')
+        with patch.dict(os.environ, RESOLVE='design'):
+            self.launch(original=original)
+        self.assertIn(plan.read_text(), (self.history/'launch-0002/design/prompt').read_text())
+        self.assertEqual(runner['outcome'](self.history)['plan'], plan.read_text())
+
+    def test_safety_cannot_be_classified_as_an_edge(self):
+        with patch.dict(os.environ, ISSUE='design', BASIS='safety', PRIORITY='edge'):
+            with self.assertRaisesRegex(ValueError, 'safety'):
+                self.launch(original='Protect the document.')
+
+    def test_outcome_keeps_edge_after_naming_retry_and_blocks_reopened_discussion(self):
+        original = 'Protect the document.'
+        with patch.dict(os.environ, ISSUE='design', FAIL='naming'), self.assertRaises(ValueError):
+            self.launch(original=original)
+        self.launch(original=original)
+        summary = runner['outcome'](self.history)
+        self.assertEqual(summary['limitations'], {'D1':'The second caller can miss completion.'})
+        self.assertEqual(Path(summary['design_folder']), self.history/'launch-0001/design')
+        runner['discuss'](self.history, 'How common is this case?')
+        with self.assertRaisesRegex(ValueError, 'open plan'):
+            runner['outcome'](self.history)
+        (self.history/'discussion-0002-2').mkdir()
+        with self.assertRaisesRegex(ValueError, 'interrupted'):
+            runner['outcome'](self.history)
+
+    def test_discussion_allows_natural_replies_and_requires_an_outcome(self):
         def parse(**fields):
-            body = json.dumps(dict(reply='The original caller does not retry.', **fields))
+            body = json.dumps(dict(reply='I see the failure now. Could we retry here? What happens on cancellation?', **fields))
             return runner['parse_answer']('```JSON\n' + body + '\n```', self.root,
                                           dict(head=self.head, base=self.base))
-        self.assertIn('reply', parse(sources=['base:source.rs#L1'], question=None))
+        for status in ['open', 'blocked', 'agreed']:
+            self.assertEqual(parse(sources=['base:source.rs#L1'], status=status)['status'], status)
         with self.assertRaisesRegex(ValueError, 'source anchors'):
-            parse(sources=[None])
-        with self.assertRaisesRegex(ValueError, 'direct question'):
-            parse(sources=['source.rs#L1'], question='Why not add a queue?')
+            parse(sources=[None], status='open')
+        with self.assertRaisesRegex(ValueError, 'status'):
+            parse(sources=['source.rs#L1'])
 
     def test_pre_edit_discussion_does_not_review_or_accept_code(self):
         def discuss():
@@ -174,7 +252,7 @@ class RunnerTests(unittest.TestCase):
             discuss()
         self.launch()
         before = runner['records'](self.history)
-        for invalid in [dict(SESSION='other'), dict(SITE='source.rs#L999'), dict(REPLY='Use a shared helper.')]:
+        for invalid in [dict(SESSION='other'), dict(SITE='source.rs#L999'), dict(REPLY=' '), dict(PLAN_STATUS='unknown')]:
             with patch.dict(os.environ, invalid), self.assertRaises(ValueError):
                 discuss()
         checkout = self.history / 'review-design'
@@ -187,18 +265,27 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(before, runner['records'](self.history))
         with self.assertRaisesRegex(ValueError, 'already discussed'):
             discuss()
-        for n in (2, 3):
+        for n in range(2, 6):
             plan = f'D1: revised proposal {n}'
-            runner['discuss'](self.history, plan)
+            with patch.dict(os.environ, PLAN_STATUS='blocked' if n == 4 else 'open'):
+                runner['discuss'](self.history, plan)
+            with self.assertRaisesRegex(ValueError, 'settle the open plan'):
+                self.launch()
             folder = self.history / f'discussion-0002-{n}'
             self.assertEqual((folder / 'proposal.md').read_text(), plan)
             self.assertIn(plan, (folder / 'prompt').read_text())
-        with self.assertRaisesRegex(ValueError, 'three exchanges'):
-            runner['discuss'](self.history, 'D1: fourth proposal')
+        with patch.dict(os.environ, PLAN_STATUS='agreed'):
+            answer = runner['discuss'](self.history, 'D1: final proposal')
+            self.assertEqual(answer['status'], 'agreed')
         self.assertEqual(before, runner['records'](self.history))
         self.head = self.commit('fn new_version() {}')
         with self.assertRaisesRegex(ValueError, 'clean committed candidate'):
             discuss()
+        with patch.dict(os.environ, ISSUE='design'):
+            self.launch()
+        history, _, findings = runner['records'](self.history)
+        self.assertEqual(sum(row['complete'] for row in history), 2)
+        self.assertEqual(findings['review','design']['D1'][0], 'ambiguity')
 
     def test_reopened_architecture_question_requires_a_fresh_answer(self):
         with patch.dict(os.environ, ISSUE='design', ARCH='1'):
@@ -427,6 +514,17 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual((self.history/'launch-0001/naming/blind.json').read_bytes(),
                          (self.history/'launch-0003/naming/blind.json').read_bytes())
 
+    def test_recovery_before_normalization_preserves_native_session(self):
+        self.launch(original='Complete an operation')
+        (self.history/'reply-0001.json').unlink()
+        folder = self.history/'launch-0001/design'
+        (folder/'turn.json').unlink()
+        (folder/'trace.jsonl').write_text('')
+        native = folder/'trace.native.jsonl'
+        native.write_text(native.read_text().splitlines()[0] + '\n{"partial"')
+        runner['recover'](self.history)
+        self.assertEqual(runner['records'](self.history)[1]['review','design'], 'review-design')
+
     def test_recovery_preserves_original_session(self):
         self.launch()
         self.head = self.commit('fn revised() {}')
@@ -445,9 +543,10 @@ class RunnerTests(unittest.TestCase):
         brief = self.root.parent/'brief'
         brief.write_text('Complete an operation')
         command = [sys.executable, str(Path(__file__).with_name('review.py')), '--brief', str(brief),
+                   '--request',str(brief),'--reader','neon',
                    '--history',str(self.history),'--root',str(self.root),'--base',self.base,'--reason','Verify source']
         with patch.dict(os.environ, SHARED='yes'), self.assertRaisesRegex(ValueError, 'shared conversation'):
-            self.launch()
+            self.launch(original=brief.read_text())
         reply = json.loads(subprocess.check_output(command))
         self.assertEqual(set(json.loads(Path(reply['path']).read_text())['roles']), {'design', 'naming'})
         self.assertEqual(len(runner['records'](self.history)[1]), 2)

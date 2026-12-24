@@ -164,8 +164,11 @@ Before changing the reviewed commit, rerun [Architect](../../architect/SKILL.md)
 Read the actual base with `git show BASE:path`. For each disputed responsibility,
 compare a design starting at that code with repairing the implementation. Address
 the same outcomes and constraints. Write a fresh proposal outside the checkout,
-with new decision IDs (for example `## R1. ...`). One proposal can cover related
-objections. Keep the original plan and earlier proposals intact.
+with new decision IDs (for example `## R1. ...`). Use one complete proposal
+for all objections in that pair. Follow [discussion and approval](slice-review.md)
+before `replan`. Use the exact approved file. Keep earlier proposals intact.
+Retaining one architectural choice can still require other changes. Use
+`Action: retain` only when the entire reviewed revision can stand unchanged.
 
 In a copy of the reviewed ledger add `review.reconsiderations` entries keyed by
 `review.D2@0001` for D2 in the first completed pair (use the **launch number

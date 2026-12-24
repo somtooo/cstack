@@ -17,6 +17,13 @@ earlier version can reveal a change; the requirements tell you whether it is wro
 
 ## Try it where it happens
 
+On the same source snapshot, package, features and environment, batch compatible
+test filters. Check each expected name, outcome and failure message; account for
+skips and cached results. Keep distinct pre-fix, mutation, restoration and
+final reviewed snapshots separate. Preserve required UI and unaffected controls.
+When linking dominates, settle related questions in a small isolated experiment
+before paying for another implementation. Never sacrifice behavioral evidence.
+
 For a bug report, try the reported steps on the unchanged version first. Use a
 browser for web interactions, the actual command or terminal for CLI tools, and
 the public API for a service or library. For supported desktop apps on Hyprland,

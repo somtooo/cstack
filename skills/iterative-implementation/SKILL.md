@@ -32,7 +32,7 @@ that tests the most consequential assumption you can settle by building.
 Keep one problem in one session. Separate files don't make tasks independent.
 Delegate only authorized work that can proceed without deciding how the rest
 of the system should work. Agree on the interface, give each worker [separate outputs](../principle-separate-before-serializing-shared-state/SKILL.md)
-and return corrections to the same worker when possible. Use `agy --model gemini-4-neon-high --effort high --mode auto --sandbox`.
+and return corrections to the same worker when possible. Use only authorized models and effort settings.
 Integrate and check the result yourself.
 
 ## 3. Let implementation improve the design

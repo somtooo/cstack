@@ -3,6 +3,8 @@
 import argparse
 import json
 import os
+import runpy
+from unittest.mock import patch
 from pathlib import Path
 import shlex
 import signal
@@ -18,6 +20,66 @@ import audit
 import classes
 import repair_gate as gate
 import triage
+
+
+class PairedDeliveryTests(unittest.TestCase):
+    def setUp(self):
+        fixture = SCRIPTS.parents[1] / 'design-review/test_review.py'
+        helpers = runpy.run_path(str(fixture))
+        self.runner = helpers['runner']
+        self.pair = helpers['RunnerTests']()
+        self.addCleanup(self.pair.doCleanups)
+        self.pair.setUp()
+        self.current = dict(root=str(self.pair.root), head=self.pair.head)
+        self.request = 'Confirm every operation.'
+
+    def review(self, number=1):
+        folder = self.pair.history/f'launch-{number:04d}/design'
+        return dict(review_history=str(self.pair.history), session='review-design',
+                    prompt=gate.artifact(folder/'prompt'), report=gate.artifact(folder/'report.json'),
+                    trace=gate.artifact(folder/'trace.jsonl'))
+
+    def test_full_pair_and_session_required(self):
+        self.pair.launch('focused', original=self.request)
+        first = self.review()
+        with self.assertRaisesRegex(ValueError, 'latest full'):
+            gate.check_paired_review(first, self.current)
+        self.pair.launch(original=self.request)
+        second = self.review(2)
+        gate.check_paired_review(second, self.current)
+        with self.assertRaisesRegex(ValueError, 'latest full'):
+            gate.check_paired_review(first, self.current)
+        with self.assertRaisesRegex(ValueError, 'session'):
+            gate.check_paired_review(dict(second,session='wrong'), self.current)
+        copy = self.pair.root.parent/'copied.json'
+        copy.write_bytes(Path(second['report']['path']).read_bytes())
+        with self.assertRaisesRegex(ValueError, 'review_history'):
+            gate.check_paired_review(dict(report=gate.artifact(copy)), self.current)
+
+    def approved(self, priority, action):
+        with patch.dict(os.environ, ISSUE='design', PRIORITY=priority):
+            self.pair.launch(original=self.request)
+        plan = self.pair.root.parent/'plan.md'
+        plan.write_text(f'# V2\nAction: {action}\nRequest: "Confirm every operation."\nDecision: D1 notify once\n'
+                        'Alternatives:\n- Coordinate two writers\nVerification: count events\nLimitations:\n- Offline only')
+        with patch.dict(os.environ, PLAN_STATUS='agreed'):
+            self.runner['discuss'](self.pair.history,plan.read_text())
+        self.runner['approve'](self.pair.history,plan)
+        return self.review()
+
+    def test_pending_change_blocks_delivery(self):
+        review = self.approved('decision','change')
+        with self.assertRaisesRegex(ValueError, 'implement the approved change'):
+            gate.check_paired_review(review, self.current)
+
+    def test_essential_cannot_be_waived(self):
+        review = self.approved('essential','retain')
+        with self.assertRaisesRegex(ValueError, 'outstanding essential'):
+            gate.check_paired_review(review, self.current)
+
+    def test_retained_design_preserves_multiline_limitations(self):
+        gate.check_paired_review(self.approved('decision','retain'), self.current)
+        self.assertEqual(self.runner['outcome'](self.pair.history)['prior_limitations'], ['- Offline only'])
 
 
 class RepairGateTests(unittest.TestCase):

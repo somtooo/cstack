@@ -37,13 +37,12 @@ writing “none”. Each object has:
   responsibility, or why none would be lost. `overhead`: what additional work
   follows from this implementation choice, or why the work is unavoidable.
 - `obligations`: who reads, writes, copies or independently derives each fact.
-- `maintenance`: as you trace the callers, record every step or decision that
-  multiple sites implement independently. Each entry is an object with `decision`
+- `maintenance`: include repeated decisions only when changing the rule would
+  impose a material coordination cost. Each entry is an object with `decision`
   (what they must each remember), `sites` (two or more distinct candidate anchors)
-  and `finding` (its own D ID, also in this concept's `concerns`). Write that
-  observation immediately, citing those sites. An established convention is
-  still work the next caller must remember. Don't leave it in `obligations` alone.
-  Use `[]` for independent work or calls to a complete operation.
+  and `finding` (its D ID, also in this concept's `concerns`). Group sites
+  that implement the same policy. Use `[]` for incidental repetition, independent
+  work or calls to a complete operation.
 - `guards`: for every guard bypassing work give an object with `guard` (candidate
   anchor), `skipped` (anchor in the skipped operation) and `effect`. Otherwise `[]`.
 - `check`: what another path or ordering established, including uncertainties.
@@ -51,23 +50,25 @@ writing “none”. Each object has:
   objection to every responsibility it challenges. Keep independently
   reversible decisions distinct so one justification doesn't settle them all.
 
-## Save each smell before explaining it
+## Decide which choices deserve the author's attention
 
-As soon as you see a smell, add it to `findings`. Record the smallest fact
-that prompted the question. Would that fact still be true if the code worked
-perfectly for every user? Save theories about what might break for investigation.
-An observed conflict with the brief is itself a reason to ask.
+Review the whole map before assigning IDs. Lead with the decision that explains
+the most consequential work. Describe its effect on real callers, required
+behavior or future changes. If a local improvement can safely wait without
+changing the design or breaking a promise, leave it out. A minor detail can
+still be decisive evidence about who owns a rule. Don't create a separate
+finding for each place a design choice shows up.
 
 Think of the conversation with the author. If one answer would settle several
 examples of the same concern, cite them together. If the author could address
-one decision and leave another intact, give each its own ID. Don't file the
-same concern again under another principle. Precedent and a likely explanation
-don't erase a cost.
+one consequential decision and leave another intact, give each its own ID.
+Don't file the same concern again under another principle.
 
 - `id`: D1, D2, … Keep every prior ID. Don't reuse closed IDs for new concerns.
 - `status`: `problem` for an established cost or broken promise, `risk` for an
   fragile assumption, `ambiguity` for an unsettled product decision. Only
-  prior IDs can be `resolved` or `withdrawn`; explain what changed or was false.
+  prior IDs can be `resolved` or `withdrawn`; explain what changed, was false,
+  or why you now judge the original concern too small to warrant a design change.
 - `sources`: only candidate `path#L23` anchors, including for closures. Cite
   the surviving code, not a commit hash or a `base:` line. Cite separate sites
   for repeated work.

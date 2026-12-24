@@ -32,14 +32,19 @@ class ReplayTests(unittest.TestCase):
             self.assertNotIn('Grader only', first)
             replay.run(self.output, 'discuss')
             self.assertIn('Proposed decision:', turn.call_args.args[2])
+            with self.assertRaisesRegex(ValueError, 'incomplete discussion'):
+                replay.run(self.output, 'discuss')
+            self.save_answer('02-discuss', 'open')
             with self.assertRaisesRegex(ValueError, 'already discussed'):
                 replay.run(self.output, 'discuss')
             argument = self.output / 'proposal-v2.md'
             argument.write_text('Another argument')
             replay.run(self.output, 'discuss', argument)
             self.assertIn('Another argument', turn.call_args.args[2])
-            replay.run(self.output, 'review')
+            self.save_answer('03-discuss', 'agreed')
+            replay.run(self.output, 'review', argument)
             self.assertIn(replay.REVISIONS[1], turn.call_args.args[2])
+            self.assertIn('Another argument', turn.call_args.args[2])
             turns = json.loads((self.output / 'turns.json').read_text())
             self.assertEqual([t['round'] for t in turns], [1, 1, 1, 2])
 
@@ -59,18 +64,46 @@ class ReplayTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'changed input'):
             replay.run(self.output, 'review')
 
-    def test_discussion_limit_resets_with_revision(self):
+    def save_answer(self, folder, status):
+        path = self.output / folder
+        path.mkdir(exist_ok=True)
+        (path / 'answer.json').write_text(json.dumps(dict(status=status,
+            sources=['caller.rs#L42'], reply='The caller still owns cancellation.')))
+
+    def test_replay_rejects_range_citations_like_the_launcher(self):
         with patch('builtins.print'):
             replay.run(self.output, 'review')
-            for n in range(3):
+            replay.run(self.output, 'discuss')
+            self.save_answer('02-discuss', 'agreed')
+            answer = self.output / '02-discuss/answer.json'
+            answer.write_text(answer.read_text().replace('#L42', '#L42-L45'))
+            with self.assertRaisesRegex(ValueError, 'invalid source'):
+                replay.run(self.output, 'review', self.output / 'author.md')
+
+    def test_third_exchange_exposes_a_new_objection_before_agreement(self):
+        with patch('builtins.print'):
+            replay.run(self.output, 'review')
+            for n, status in enumerate(['open', 'open', 'open', 'blocked', 'agreed']):
                 plan = self.output / f'argument-{n}.md'
                 plan.write_text(f'Updated evidence {n}')
                 replay.run(self.output, 'discuss', plan)
-            with self.assertRaisesRegex(ValueError, 'three exchanges'):
-                replay.run(self.output, 'discuss')
-            replay.run(self.output, 'review')
+                with self.assertRaisesRegex(ValueError, 'incomplete discussion'):
+                    replay.run(self.output, 'review', plan)
+                self.save_answer(f'{n+2:02}-discuss', status)
+                if status != 'agreed':
+                    with self.assertRaisesRegex(ValueError, 'unsettled discussion'):
+                        replay.run(self.output, 'review', plan)
+            with self.assertRaisesRegex(ValueError, 'exact agreed proposal'):
+                replay.run(self.output, 'review', self.output / 'argument-2.md')
+            replay.run(self.output, 'review', plan)
             replay.run(self.output, 'discuss')
-        self.assertIn('Proposed decision:', (self.output / '06-discuss/prompt.txt').read_text())
+            with self.assertRaisesRegex(ValueError, 'incomplete discussion'):
+                replay.run(self.output, 'review', plan)
+        turns = json.loads((self.output / 'turns.json').read_text())
+        self.assertEqual([t['round'] for t in turns], [1]*6 + [2, 2])
+        self.assertTrue(turns[5]['confirmed'])
+        self.assertEqual([t['status'] for t in turns[1:6]], ['open']*3 + ['blocked', 'agreed'])
+        self.assertIn('Proposed decision:', (self.output / '08-discuss/prompt.txt').read_text())
 
     def test_source_includes_contract_and_actual_numbers(self):
         text = replay.functions('x.rs', ['ignored', '    /// contract', '    fn open() {',

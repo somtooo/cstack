@@ -18,24 +18,28 @@ def meaningful(text):
 
 
 PRESCRIPTION = re.compile(
-    r'\b(?:should|ought to|recommend(?:ed|ation|s)?|suggest(?:ion|ed)? (?:using|adding|changing)|'
-    r'consider (?:using|adding|moving|renaming|replacing)|could (?:be|use|add|move|instead)|'
+    r'\b(?:should (?:we|be (?:renamed|moved|replaced|removed))|ought to|recommend(?:ed|ation|s)?|suggest(?:ion|ed)? (?:using|adding|changing)|'
+    r'consider (?:using|adding|moving|renaming|replacing)|could (?:use|add|move|instead)|'
     r'(?:I|we) (?:propose|suggest)|'
     r"(?:I|we)(?: (?:would|could)|['’]d) (?:use|add|move|remove|replace|rename|extract|introduce|split|prefer|keep|make)|"
     r'better (?:name|approach|solution)|fix by|rename .{1,80} to)\b|'
-    r'(?:^|[.!:]\s+)\s*(?:use|add|move|remove|replace|rename|extract|introduce|split|prefer|keep|make)\s+',
+    r'(?:^|[.!:]\s+)\s*(?:use|add|move|remove|replace|rename|extract|introduce|split|prefer|keep|make)\s+'
+    r'(?=a\b|an\b|the\b|this\b|that\b|these\b|those\b|it\b|`)',
     re.I | re.M)
 
 
 def observation(text, field='observation'):
     require(meaningful(text), f'{field}: missing observation')
-    require('?' not in text.replace('\\\\?\\', '') and not PRESCRIPTION.search(text),
+    prose = re.sub(r'`[^`]*`', '`code`', text)
+    require(not prose.rstrip().endswith('?') and not PRESCRIPTION.search(prose),
             f'{field}: observations only: no questions, recommendations or proposed fixes')
 
 
 def published_rows(report, prior):
     for row in report['findings']:
         investigation = report.get('investigations', {}).get(row['id'], {})
+        if 'local_detail' in investigation and row['id'] not in prior:
+            continue
         if 'mistake' in investigation:
             if row['id'] in prior:
                 yield dict(row, status='withdrawn', evidence=investigation['mistake']['contradiction'])
@@ -49,12 +53,24 @@ def public_observation(report, finding):
                                   investigation.get('reply'), investigation.get('question'))))
 
 
+PRIORITIES = {'essential': 'Essential', 'decision': 'Design decision', 'edge': 'Proposed deferral'}
+
+
+def priorities(report):
+    return {row['id']: report['investigations'][row['id']]['priority']
+            for row in published_rows(report, ())
+            if row['status'] not in ('resolved', 'withdrawn')}
+
+
 def render_findings(report, root):
     blocks = []
     architecture = []
     sites = {entry['finding']: entry['sites'] for concept in report.get('concepts', [])
              for entry in concept['maintenance']}
-    for finding in published_rows(report, ()):
+    def order(finding):
+        priority = report.get('investigations', {}).get(finding['id'], {}).get('priority')
+        return list(PRIORITIES).index(priority) if priority else len(PRIORITIES)
+    for finding in sorted(published_rows(report, ()), key=order):
         status = finding['status']
         if status in ('resolved', 'withdrawn'):
             continue
@@ -72,6 +88,9 @@ def render_findings(report, root):
             blocks.append(f"{finding['id']} · {locations}\n\n{finding['evidence']}{suffix}")
             continue
         text = public_observation(report, finding)
+        if 'priority' in investigation:
+            locations = f"{PRIORITIES[investigation['priority']]} · {locations}"
+            text += f"\n\nWhy it matters ({investigation['basis']}): {investigation['impact']}"
         if status in ('risk', 'ambiguity'):
             label = 'Conditional risk' if status == 'risk' else 'Open question'
             locations = f'{label}: {locations}'
@@ -170,9 +189,15 @@ def read_source_lines(root, commit, path):
     return subprocess.check_output(['git', '--no-pager', 'show', f'{commit}:{path}'], cwd=root).splitlines()
 
 
-def check_anchor(root, commit, value):
+def split_anchor(value):
     match = re.fullmatch(r'([^:#]+)#L([1-9]\d*)', value)
-    require(match and int(match[2]) <= len(read_source_lines(root, commit, match[1])), f'invalid source: {value}')
+    require(match, f'invalid source: {value}')
+    return match[1], int(match[2])
+
+
+def check_anchor(root, commit, value):
+    path, line = split_anchor(value)
+    require(line <= len(read_source_lines(root, commit, path)), f'invalid source: {value}')
 
 
 def check_reference(root, request, source):
@@ -222,7 +247,24 @@ def check_investigations(report, request, root):
             require(set(row) == fields, f'{key}: verify the closure')
         elif 'mistake' in row:
             fields.add('mistake')
+        elif 'local_detail' in row:
+            require(request.get('format') == 'paired' and key not in request['prior']['design']
+                    and key not in report['principles']['architecture']
+                    and meaningful(row['local_detail']),
+                    f'{key}: explain why this new observation is only a local detail')
+            fields.add('local_detail')
         else:
+            if 'original' in request:
+                fields.update(('priority', 'basis', 'impact'))
+                require(row.get('priority') in PRIORITIES and meaningful(row.get('impact')),
+                        f'{key}: classify the consequence and explain its importance')
+                basis = row.get('basis')
+                require(basis in ('preservation', 'safety', 'maintenance', 'clarification') or
+                        isinstance(basis, str) and len(basis.strip()) >= 4 and basis in request['original'],
+                        f'{key}: quote the original request or identify a preservation, safety or maintenance duty')
+                require(row['priority'] != 'edge' or basis != 'safety' and
+                        key not in report['principles']['architecture'],
+                        f'{key}: investigate safety and architectural choices before deferring')
             if 'detail' in row:
                 fields.add('detail')
             if request.get('format') == 'paired':

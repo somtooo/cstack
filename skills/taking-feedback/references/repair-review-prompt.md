@@ -14,7 +14,9 @@ what changed or why it stayed, and the contract to preserve. Ask:
 > Check the consequences of the repair against the brief. Keep the same IDs and
 > report observations only. No recommendations. Read tests as source. Don't run them.
 
-If a substantive repair raises an architectural objection, settle the design
+For a paired bug fix, provide the original `--request` separately from `--brief`
+and select the authorized `--reader`. Reread the request at every decision.
+For essential findings and material design decisions, settle the design
 before paying for another implementation. During paired review follow the
 [plan discussion](../../iterative-implementation/references/slice-review.md)
 and its ledger rules. For a standalone repair use that same proposal format
@@ -22,7 +24,10 @@ and stopping rule in the existing authorized reviewer conversation, without
 creating a paired history. Ask the reader to check the choice that makes the
 later coordination necessary against the original behavior and callers.
 Retain the versions and outcome with the repair decision. A plan discussion
-cannot verify the repaired source or satisfy the repair gate.
+cannot verify the repaired source or satisfy the repair gate. Require the
+author's `--approve` on the exact V2 after reviewer agreement. Run `--outcome`
+on the paired history before reporting delivery. Include accepted limitations,
+their impact, evidence and rationale. Report outstanding work separately.
 
 The author runs and records the behavioral checks. A separate substantive
 [repair gate](repair-gate.md) also needs independent inspection of specific
@@ -30,7 +35,8 @@ obligations. Include neutral obligation IDs and preservation promises in scope
 before launch if one reader can cover them. Ask for a `repair_coverage` section in the
 report mapping each ID to source and test assertions inspected, counterexample
 considered, result and limits. Don't infer coverage from silence. Keep the actual
-prompt, trace and report. For a JSON report write the repair triage blocks by
+prompt, trace and report. Include `review.review_history` for paired repairs.
+For a JSON report write the repair triage blocks by
 hand from `findings`; don't feed it to the Markdown heading extractor.
 
 For a standalone repair assessment, supply the exact snapshot, original base,

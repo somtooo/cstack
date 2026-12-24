@@ -5,10 +5,12 @@ description: Review a committed change with two independent readers. One flags a
 
 # Design review
 
-Point out design smells. The author investigates, decides what to change and verifies the result.
+Decide whether the structure fits the job. The author investigates, decides what to change and verifies the result.
 **No recommendations.** State what smells and why, then stop. No proposed fix,
 rename, alternative design or advice phrased as a question. This applies to both
-roles, including rechecks and summaries. Don't build, run tests, patch or delegate.
+roles in formal reviews, rechecks and summaries. During a separate
+[plan discussion](references/discussion.md), the design reader can explore
+alternatives with the author. Don't build, run tests, patch or delegate.
 
 The launcher adds the location. Software design reviewers write their own questions during investigation.
 Supply just the observation in `evidence` (one line, 300 characters
@@ -30,6 +32,13 @@ focused checkpoints, the full review and repairs. Only a complete pair counts.
 
 ## Software design
 
+Start from the actual requested outcome. When a reviewer's question produces
+new responsibilities, check whether the user or the existing system required
+them. Separate essential failures, decisions worth discussing and limited
+edge cases whose cost outweighs the benefit. Put the consequence and evidence
+before the priority label. Avoid an inventory of improvements. Explain what
+would make you change your mind.
+
 Read the brief, exclusions and promised scope. Independently [check project constraints](../principle-project-constraints/SKILL.md). Follow a real caller
 through the relevant modules at the base, then compare that path at the candidate.
 Summarize what changed with a source location on each side. Understand enough of
@@ -40,7 +49,10 @@ under `architecture`, even when each part works.
 
 Follow the [software design guide](references/software-design.md). Read every
 changed operation. First trace how the feature works. Then follow each interface
-out to its callers, even when they serve different user flows. Record each concern as you notice it, including decisions that several callers repeat. Cite the code.
+out to its callers, even when they serve different user flows. Use those details
+to judge ownership, contracts, and whether the system needs the work at all.
+If the structure is sound and the remaining work is local polish, finish with
+no design findings. Cite the code.
 What expectation does it contradict, or what must a caller now remember? Explain
 the consequence without telling the author what to do. Distinguish a
 demonstrated problem, a conditional risk and an open product question. An unsettled
@@ -48,9 +60,9 @@ preference alone doesn't block a merge. Don't claim runtime observations from so
 
 Use the [design principles](references/design-principles.md) to [record the first reading](references/report.md).
 The launcher freezes it and resumes the same conversation to [investigate each concern](references/reconsider.md).
-Understanding why code was written this way doesn't erase its cost. Unless the
-observation was factually mistaken, the author gets the original observation
-and your specific question. Speak as the maintainer who will live with the cost.
+Understanding why code was written this way doesn't erase its cost. Give the
+author the decisions worth revisiting and explain their consequences. Speak as
+the maintainer who will live with the cost.
 Answer the author's defense directly. Press harder when a serious objection
 survives repeated replies, not just because another round passed. The author
 decides whether to accept the trade-off.

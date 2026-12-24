@@ -36,7 +36,7 @@ Before choosing a design, the agent checks [project constraints](skills/principl
 and compares what two approaches would cost to deliver the same outcomes.
 
 When you authorize a full [design review](skills/design-review/SKILL.md), two
-Neon High sessions work in parallel. One flags confusing names before seeing
+independent sessions work in parallel. One flags confusing names before seeing
 the code, then checks whether those names hide a design problem. It verifies
 that a name suggesting a simple property really is just a read. The other
 reads the change against the brief and compares how callers handle each
@@ -50,13 +50,19 @@ the user set a lower limit.
 
 When a review challenges the architecture, the author goes back to the original
 code with everything learned from building the feature. Before a costly change,
-the author can take a disputed assumption back to the same reviewer. For example,
+the author takes disputed assumptions back to the same reviewer. For example,
 agreeing that two totals must match doesn't mean both screens need to store a
-copy. This extra conversation needs permission and doesn't count as a review.
+copy. The reviewer can ask the author to test what happens when a price changes.
+This conversation needs permission and doesn't count as a review.
 The author decides what to keep, change or replace and records why before editing.
 
 The [review launcher](skills/iterative-implementation/references/slice-review.md)
-needs `agy` with Neon High access and `uv` for the Rust and Python change inventory.
+uses `--reader opus` (Claude Opus 5.6 Medium), `--reader astra` (Codex
+GPT-6.3 Astra Medium) or `--reader neon` (`agy` Neon High). Choose an authorized
+reader on the first launch. Later calls keep the same two conversations.
+Supply the original request separately from the author brief. Both participants
+approve the same revised plan before consequential edits, then review the
+changed code. The launcher needs `uv` for the Rust and Python change inventory.
 On first use `uv` downloads the pinned Tree-sitter packages. Other languages need
 manual inspection.
 

@@ -254,6 +254,19 @@ class ReportTests(unittest.TestCase):
         row['sources'].append('a#L1')
         validate(self.report, self.request, '.')
 
+    def test_local_detail_stays_private_but_cannot_erase_a_prior_finding(self):
+        self.concern()
+        self.request.update(format='paired', prior={'design': []})
+        row = dict(sources=['a#L1'], evidence='Both paths ask the same policy owner.',
+                   local_detail='Only the formatting of the returned label is repeated.')
+        self.report['investigations']['D1'] = row
+        validate = checker['check_investigations']
+        validate(self.report, self.request, '.')
+        self.assertEqual(checker['render_findings'](self.report, Path('.')), 'No open concerns.\n')
+        self.request['prior']['design'] = ['D1']
+        with self.assertRaisesRegex(ValueError, 'local detail'):
+            validate(self.report, self.request, '.')
+
     def test_public_challenge_requires_direct_answer_on_recheck(self):
         self.concern()
         self.request.update(format='paired', prior={'design': []})
@@ -346,6 +359,14 @@ class ReportTests(unittest.TestCase):
             check(self.report, self.request, 'design', '.')
 
     def test_no_recommendations(self):
+        for text in ['Move transfers a stored thread to folders.',
+                     '`load()?` returns before the edit log transfers.',
+                     'Each caller decides which loader it should use.',
+                     'Move notification leaves the running view searchable.',
+                     'The child case isolates both signals. A defect could be masked by the external flag.',
+                     'The sidebar row should stay at the destination.',
+                     'The menu offers Stop. Move eviction can remove the only active view.']:
+            checker['observation'](text)
         for text in ['Should this helper be named as an operation instead?',
                      'Use a shared rule for all callers.', 'The type should be renamed.',
                      'Rename the operation to store_item.', 'Consider moving this logic.']:

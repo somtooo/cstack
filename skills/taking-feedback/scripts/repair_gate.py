@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import signal
 import subprocess
 import sys
@@ -198,6 +199,31 @@ def check_baseline(repair, base, current):
         verify_artifact(baseline[key])
 
 
+def check_paired_review(review, current):
+    report = Path(review["report"]["path"]).resolve()
+    try:
+        data = load(report)
+    except ValueError:
+        data = None
+    paired = (isinstance(data, dict) and data.get("role") == "design" and "investigations" in data
+              or report.parent.name == "design" and re.fullmatch(r"launch-\d+", report.parent.parent.name))
+    if not paired and "review_history" not in review:
+        return
+    if not review.get("review_history"):
+        raise ValueError("paired repairs need review_history")
+    history = Path(review["review_history"]).resolve()
+    launcher = Path(__file__).resolve().parents[2] / "design-review/review.py"
+    result = runpy.run_path(str(launcher))["outcome"](history)
+    folder = Path(result["design_folder"])
+    if result["mode"] != "full" or any(
+            Path(review[key]["path"]).resolve() != folder / filename
+            for key, filename in (("prompt", "prompt"), ("report", "report.json"), ("trace", "trace.jsonl"))):
+        raise ValueError("use the latest full pair's design prompt, report and trace")
+    if (result["root"] != current["root"] or result["head"] != current["head"]
+            or result["reviewer"] != review["session"]):
+        raise ValueError("paired repair must match the current checkout and design session")
+
+
 def check_manifest(path):
     m = load(path)
     current = snapshot()
@@ -282,6 +308,7 @@ def check_manifest(path):
         raise ValueError("review must inspect repair diff AND preservation obligations")
     for key in ("prompt", "report", "trace"):
         verify_artifact(review[key])
+    check_paired_review(review, current)
     if "decision" in review:
         import decision
         verify_artifact(review["decision"])

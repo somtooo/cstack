@@ -86,7 +86,7 @@ class PlanGateTests(unittest.TestCase):
         with patch.dict(os.environ, runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)):
             result = gate.runner['launch_review'](Path(self.manifest['review_history']), mode, 'Review',
                 root=self.root, base=self.manifest['feature_base'], head=self.manifest['snapshot']['head'],
-                brief='Complete the operation', binding=gate.binding(self.manifest, self.proof.parent, 'A'))
+                brief='Complete the operation', reader='neon', binding=gate.binding(self.manifest, self.proof.parent, 'A'))
         self.manifest['review'] = dict(reply=result, triage=gate.descriptor(self.proof), disposition='no-blocking-findings')
 
     def test_focused_design_checkpoint_retains_prior_naming_resolution(self):
@@ -106,7 +106,7 @@ class PlanGateTests(unittest.TestCase):
             with patch.dict(os.environ, {**env, **flags}):
                 reply = gate.runner['launch_review'](Path(self.manifest['review_history']), 'focused', 'Review',
                     root=self.root, base=self.manifest['feature_base'], head=self.manifest['snapshot']['head'],
-                    brief='Complete the operation',
+                    brief='Complete the operation', reader='neon',
                     binding=gate.binding(self.manifest, self.proof.parent, selected))
             self.manifest['review'] = dict(reply=reply, triage=gate.descriptor(notes), disposition='no-blocking-findings')
             if index == 0:
@@ -474,13 +474,26 @@ class PlanGateTests(unittest.TestCase):
                 self.assertIn(error, result.stderr)
             return result.stdout
 
-        review = ['--slice', 'A', '--brief', str(self.design), '--reason', 'Verify', '--final']
+        review = ['--slice', 'A', '--brief', str(self.design), '--reason', 'Verify', '--final','--reader','neon']
+        def approve(decision):
+            proposal = Path(decision['proposal']['path'])
+            action = 'retain' if decision['choice']=='retain' else 'change'
+            proposal.write_text(proposal.read_text() + f'# V2\nAction: {action}\nRequest: Complete owner\nDecision: D1 emit once\n'
+                                'Alternatives: duplicated calls\nVerification: check delivery\nLimitations: none\n')
+            decision['proposal'] = gate.descriptor(proposal)
+            with patch.dict(os.environ, {**env, 'PLAN_STATUS':'agreed'}):
+                gate.runner['discuss'](history, proposal.read_text())
+            gate.runner['approve'](history, proposal)
         run('review', *review, ISSUE='design', ARCH='1', FAIL='naming', error='agy exited')
         run('replan', error='finish the review pair')
         self.manifest['review'] = dict(reply=json.loads(run('review', *review)))
         first = self.proposal('replace', 2)
         with patch.dict(self.manifest['items'][0], summary='Changed the reviewed decision.'):
             run('replan', error='reviewed ledger')
+        run('replan', error='discuss a complete V2')
+        approve(first)
+        with patch.dict(first, proposal=gate.descriptor(self.proof)):
+            run('replan', error='exact proposal')
         run('replan')
         self.manifest['sources'].append(first['proposal'])
         self.manifest['items'].append(dict(self.manifest['items'][0], id='R2', title='Emit completion at the owner',
@@ -495,6 +508,7 @@ class PlanGateTests(unittest.TestCase):
         self.assertIn('Notification duplicates', (history/'launch-0003/design/prompt').read_text())
         run('check', '--slice', 'A', error='review.D1@0003')
         second = self.proposal('retain', 3)
+        approve(second)
         run('replan')
         notes = self.proof.parent / 'triage.md'
         notes.write_text('D1: rejected The two calls have different owners.')
@@ -513,7 +527,7 @@ class PlanGateTests(unittest.TestCase):
         env = {**os.environ, **runpy.run_path(str(fixture))['fake_cli'](self.proof.parent)}
         cli = [sys.executable, '-B', gate.__file__]
         common = [str(self.manifest_path), '--root', str(self.root), '--slice', 'A', '--final']
-        launch = cli + ['review', *common, '--brief', str(self.design), '--reason', 'Verify']
+        launch = cli + ['review', *common, '--brief', str(self.design), '--reason', 'Verify','--reader','neon']
         failed = subprocess.run(launch, env={**env, 'FAIL':'design'}, capture_output=True, text=True)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn('agy exited', failed.stderr)

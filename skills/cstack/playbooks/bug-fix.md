@@ -22,4 +22,8 @@ not just the example that exposed it.
 
 Repeat the original interaction and check the behavior the fix could disturb.
 Complete the review appropriate to the repair and commit verified work locally.
+For paired review, follow the [discussion and approval procedure](../../iterative-implementation/references/slice-review.md).
+Use the actual shareable request as `--request` and preserve scope separately.
+At delivery describe deferred edge cases, who could encounter them and why
+the added complexity wasn't warranted. Keep unresolved requirements visible.
 Explain the cause, the correction and what you observed before and after.
